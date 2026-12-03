@@ -335,6 +335,7 @@ mod tests {
                 "json",
                 r#"{ "a": [1, 2.50] }"#,
             ),
+            ("https://example.com/json", r#"{ "@value": [1], "@type": "@json" }"#, "json", "[1]"),
             (
                 "https://example.com/text",
                 r#"{ "@value": { "a": 1 }, "@type": "@json" }"#,

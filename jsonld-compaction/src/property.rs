@@ -3,6 +3,7 @@ use crate::{
     CompactIndexedFragment,
     Error,
     Options,
+    add_json_literal,
     add_value,
     compact_collection_with,
     compact_iri,
@@ -23,6 +24,7 @@ use jsonld_core::{
     Node,
     Object,
     Term,
+    Value,
     context::Nest,
     object::{self, List},
 };
@@ -512,6 +514,11 @@ where
                     ))
                     .await?;
 
+                    // The JSON a JSON literal compacts to is one value, even
+                    // when it is an array: see `add_json_literal`. Every other
+                    // compacted item is added with add value.
+                    let json_literal = matches!(expanded_item.inner().as_ref(), object::Ref::Value(Value::Json(_)));
+
                     // if container includes @language, @index, @id,
                     // or @type and container does not include @graph:
                     if !container.contains(ContainerKind::Graph)
@@ -718,11 +725,19 @@ where
 
                         // Use `add_value` to add `compacted_item` to
                         // the `map_key` entry in `map_object` using `as_array`.
-                        add_value(map_object, &map_key, compacted_item, as_array);
+                        if json_literal {
+                            add_json_literal(map_object, &map_key, compacted_item, as_array);
+                        } else {
+                            add_value(map_object, &map_key, compacted_item, as_array);
+                        }
                     } else {
                         // Otherwise, use `add_value` to add `compacted_item` to the
                         // `item_active_property` entry in `nest_result` using `as_array`.
-                        add_value(nest_result, &item_active_property, compacted_item, as_array);
+                        if json_literal {
+                            add_json_literal(nest_result, &item_active_property, compacted_item, as_array);
+                        } else {
+                            add_value(nest_result, &item_active_property, compacted_item, as_array);
+                        }
                     }
                 }
             }
@@ -756,4 +771,132 @@ where
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use crate::{Compact, Options, test_fixtures::json};
+    use jsonld_context_processing::{Process, ProcessedRef};
+    use jsonld_core::{ExpandedDocument, NoLoader, TryFromJson};
+    use jsonld_expansion::Expand;
+    use jsonld_syntax::{TryFromJson as _, context::Context as SyntaxContext};
+    use rdfx::{BlankIdBuf, IriBuf, vocabulary::no_vocabulary_mut};
+
+    type TestDocument = ExpandedDocument<IriBuf, BlankIdBuf>;
+
+    /// A context defining `j` as a `@json` term without a container.
+    const JSON_TERM: &str = r#"{ "j": { "@id": "http://example.org/j", "@type": "@json" } }"#;
+
+    /// A context defining `j` as a `@json` term with an `@set` container.
+    const JSON_SET_TERM: &str = r#"{ "j": { "@id": "http://example.org/j", "@type": "@json", "@container": "@set" } }"#;
+
+    /// The default options with `compactArrays` off.
+    fn no_compact_arrays() -> Options {
+        Options {
+            compact_arrays: false,
+            ..Options::default()
+        }
+    }
+
+    /// The expanded document of one node whose only property, `j`'s IRI, holds
+    /// one JSON literal, whose JSON is `literal`.
+    fn json_literal_document(literal: &str) -> String {
+        format!(r#"[{{ "http://example.org/j": [{{ "@value": {literal}, "@type": "@json" }}] }}]"#)
+    }
+
+    /// Compacts the expanded document `expanded` against `context` with
+    /// `options`, then expands the result under the context it embeds.
+    ///
+    /// Returns the compacted document, the input and the round trip.
+    async fn compact_and_expand_again(context: &str, expanded: &str, options: Options) -> (jstrict::Value, TestDocument, TestDocument) {
+        let context = SyntaxContext::try_from_json(&json(context)).unwrap();
+        let processed = context.process(no_vocabulary_mut(), &NoLoader, None).await.unwrap().into_processed();
+        let input = TestDocument::try_from_json_in(no_vocabulary_mut(), json(expanded)).unwrap();
+        let compacted = input
+            .compact_full(no_vocabulary_mut(), ProcessedRef::new(&context, &processed), &NoLoader, options, ())
+            .await
+            .unwrap();
+        let round_trip: TestDocument = compacted.expand(&NoLoader).await.unwrap();
+        (compacted, input, round_trip)
+    }
+
+    /// What the compacted document `compacted`, which holds one node, writes
+    /// under `key`: the node is the document itself, or the one element of its
+    /// `@graph` when `compactArrays` is off.
+    fn written<'a>(compacted: &'a jstrict::Value, key: &str) -> Option<&'a jstrict::Value> {
+        let document = compacted.as_object().unwrap();
+        let node = match document.get_unique("@graph").unwrap() {
+            Some(jstrict::Value::Array(nodes)) => nodes.first().unwrap().as_object().unwrap(),
+            _ => document,
+        };
+        node.get_unique(key).unwrap()
+    }
+
+    /// A JSON literal whose JSON is an array compacts to exactly that JSON,
+    /// under a term without a container, under an `@set` term and with
+    /// `compactArrays` off, and expanding the result gives back the literal.
+    /// Add value would spread the array: `[x]` to `x`, `[[1, 2]]` to `[1, 2]`,
+    /// and `[]` to no entry at all.
+    #[tokio::test]
+    async fn json_literal_arrays_compact_to_their_json() {
+        let configurations = [
+            ("no container", JSON_TERM, Options::default()),
+            ("@set container", JSON_SET_TERM, Options::default()),
+            ("compactArrays false", JSON_TERM, no_compact_arrays()),
+        ];
+
+        for (configuration, context, options) in configurations {
+            for literal in [r#"[{ "code": "a" }]"#, "[1]", "[[1, 2]]", "[]", "[1, 2]"] {
+                let (compacted, input, round_trip) = compact_and_expand_again(context, &json_literal_document(literal), options).await;
+                assert_eq!(written(&compacted, "j"), Some(&json(literal)), "{configuration}: {literal}");
+                assert_eq!(round_trip, input, "{configuration}: {literal} expands back");
+            }
+        }
+    }
+
+    /// A JSON literal whose JSON is not an array compacts as it did before:
+    /// to its JSON, which expands back to the literal, or, under an `@set` term
+    /// or with `compactArrays` off, to its JSON wrapped in an array. That
+    /// wrapping is the specification's *as array* rule, and expansion reads
+    /// the array back as a different literal: a limit of the published
+    /// algorithm this crate leaves as it is.
+    #[tokio::test]
+    async fn other_json_literals_compact_as_before() {
+        for literal in [r#"{ "code": "a" }"#, r#""s""#, "5", "null"] {
+            let document = json_literal_document(literal);
+            let (compacted, input, round_trip) = compact_and_expand_again(JSON_TERM, &document, Options::default()).await;
+            assert_eq!(written(&compacted, "j"), Some(&json(literal)), "{literal}");
+            assert_eq!(round_trip, input, "{literal} expands back");
+
+            let wrapped = json(&format!("[{literal}]"));
+            let (compacted, ..) = compact_and_expand_again(JSON_SET_TERM, &document, Options::default()).await;
+            assert_eq!(written(&compacted, "j"), Some(&wrapped), "@set container: {literal}");
+            let (compacted, ..) = compact_and_expand_again(JSON_TERM, &document, no_compact_arrays()).await;
+            assert_eq!(written(&compacted, "j"), Some(&wrapped), "compactArrays false: {literal}");
+        }
+    }
+
+    /// A JSON literal whose JSON is an array, under a term nested with
+    /// `@nest`, is written into the nest object as its JSON.
+    #[tokio::test]
+    async fn json_literal_array_under_a_nested_term() {
+        let context = r#"{ "meta": "@nest", "j": { "@id": "http://example.org/j", "@type": "@json", "@nest": "meta" } }"#;
+        let (compacted, input, round_trip) = compact_and_expand_again(context, &json_literal_document("[1]"), Options::default()).await;
+        assert_eq!(written(&compacted, "meta"), Some(&json(r#"{ "j": [1] }"#)));
+        assert_eq!(round_trip, input);
+    }
+
+    /// A JSON literal whose JSON is an array, under a term with an `@index`
+    /// container, is written under its index as its JSON. `@index` is the
+    /// only map container term selection picks for a JSON literal. Expansion
+    /// takes the whole map of a `@json` term as one literal, so this output
+    /// does not expand back to the input, before this change or after.
+    #[tokio::test]
+    async fn json_literal_array_in_an_index_map() {
+        let context = r#"{ "j": { "@id": "http://example.org/j", "@type": "@json", "@container": "@index" } }"#;
+        let expanded = r#"[{ "http://example.org/j": [{ "@value": [1], "@type": "@json", "@index": "i1" }] }]"#;
+        let (compacted, ..) = compact_and_expand_again(context, expanded, Options::default()).await;
+        assert_eq!(written(&compacted, "j"), Some(&json(r#"{ "i1": [1] }"#)));
+    }
 }

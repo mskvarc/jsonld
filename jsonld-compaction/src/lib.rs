@@ -472,7 +472,8 @@ impl<I, B, T: Any<I, B>> CompactIndexedFragment<I, B> for T {
 /// A key that already holds something becomes an array of both values. When
 /// `as_array` is true the value is wrapped in an array even if `key` was absent,
 /// so that a term with an `@set` container always compacts to an array. An
-/// array `value` is added element by element rather than nested.
+/// array `value` is added element by element rather than nested. The JSON of a
+/// JSON literal is added with [`add_json_literal`] instead.
 ///
 /// [1]: https://www.w3.org/TR/json-ld-api/#add-value
 fn add_value(map: &mut jstrict::Object, key: &str, value: jstrict::Value, as_array: bool) {
@@ -482,43 +483,86 @@ fn add_value(map: &mut jstrict::Object, key: &str, value: jstrict::Value, as_arr
             // existing scalar into a single-element array, or insert an empty
             // array when `as_array` is set and the entry is absent, so that an
             // empty `values` still leaves an array behind.
-            // Compaction-built objects never have duplicate keys, so the `Err`
-            // (duplicate key) case of `get_unique_mut` is treated as absent.
-            match map.get_unique_mut(key).ok().flatten() {
-                Some(existing) if !existing.is_array() => {
-                    let prev = std::mem::replace(existing, jstrict::Value::Array(Vec::new().into()));
-                    if let jstrict::Value::Array(arr) = existing {
-                        arr.push(prev);
-                    }
-                }
-                None if as_array => {
-                    map.insert(key.into(), jstrict::Value::Array(Vec::new().into()));
-                }
-                _ => {}
-            }
+            prepare_array_entry(map, key, as_array);
             for v in values {
                 add_value(map, key, v, false);
             }
         }
-        scalar => match map.get_unique_mut(key).ok().flatten() {
-            Some(jstrict::Value::Array(arr)) => {
-                arr.push(scalar);
+        scalar => add_one_value(map, key, scalar, as_array),
+    }
+}
+
+/// Adds `json`, the JSON a JSON literal compacted to, under `key` in `map`, as
+/// one value even when it is an array.
+///
+/// Known deviation from the specification text, which adds it with
+/// [add value][1] like any other compacted item. Add value spreads an array,
+/// recursively, so `[x]` would be written as `x`, `[[1, 2]]` as `[1, 2]`, and
+/// `[]` not at all. Expansion takes the whole value of a `@json` term as one
+/// literal, so it would read back a different literal, or none.
+/// See <https://github.com/w3c/json-ld-api/issues/560>.
+///
+/// When `as_array` is true, an array becomes the entry's array itself: its
+/// elements are added one level deep, each as one value. That writes exactly
+/// the JSON, which is what expansion reads back whatever the term's container
+/// (W3C test `compact/js07`). Any other JSON is added as add value adds a
+/// scalar.
+///
+/// [1]: https://www.w3.org/TR/json-ld-api/#add-value
+fn add_json_literal(map: &mut jstrict::Object, key: &str, json: jstrict::Value, as_array: bool) {
+    match json {
+        jstrict::Value::Array(elements) if as_array => {
+            prepare_array_entry(map, key, true);
+            for element in elements {
+                add_one_value(map, key, element, false);
             }
-            Some(existing) => {
-                // Existing scalar — wrap into [prev, new] array.
-                let prev = std::mem::replace(existing, jstrict::Value::Array(Vec::new().into()));
-                if let jstrict::Value::Array(arr) = existing {
-                    arr.push(prev);
-                    arr.push(scalar);
-                }
+        }
+        json => add_one_value(map, key, json, as_array),
+    }
+}
+
+/// Readies the `key` entry of `map` to receive the elements of an array one by
+/// one: an existing value that is not an array becomes the single element of
+/// one, and an absent entry becomes an empty array when `as_array` is true.
+fn prepare_array_entry(map: &mut jstrict::Object, key: &str, as_array: bool) {
+    // Compaction-built objects never have duplicate keys, so the `Err`
+    // (duplicate key) case of `get_unique_mut` is treated as absent.
+    match map.get_unique_mut(key).ok().flatten() {
+        Some(existing) if !existing.is_array() => {
+            let prev = std::mem::replace(existing, jstrict::Value::Array(Vec::new().into()));
+            if let jstrict::Value::Array(arr) = existing {
+                arr.push(prev);
             }
-            None if as_array => {
-                map.insert(key.into(), jstrict::Value::Array(vec![scalar].into()));
+        }
+        None if as_array => {
+            map.insert(key.into(), jstrict::Value::Array(Vec::new().into()));
+        }
+        _ => {}
+    }
+}
+
+/// Adds `value` under `key` in `map` as one value, even when it is an array:
+/// appended to an existing array, paired with an existing value in a new
+/// array, or inserted on its own, wrapped in an array when `as_array` is true.
+fn add_one_value(map: &mut jstrict::Object, key: &str, value: jstrict::Value, as_array: bool) {
+    match map.get_unique_mut(key).ok().flatten() {
+        Some(jstrict::Value::Array(arr)) => {
+            arr.push(value);
+        }
+        Some(existing) => {
+            // Existing scalar — wrap into [prev, new] array.
+            let prev = std::mem::replace(existing, jstrict::Value::Array(Vec::new().into()));
+            if let jstrict::Value::Array(arr) = existing {
+                arr.push(prev);
+                arr.push(value);
             }
-            None => {
-                map.insert(key.into(), scalar);
-            }
-        },
+        }
+        None if as_array => {
+            map.insert(key.into(), jstrict::Value::Array(vec![value].into()));
+        }
+        None => {
+            map.insert(key.into(), value);
+        }
     }
 }
 
