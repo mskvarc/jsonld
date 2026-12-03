@@ -678,22 +678,28 @@ where
         let Some(base) = vocabulary.iri(base_iri) else {
             return Ok(None);
         };
-        let rel = iri.relative_to(&base);
-        let s = rel.as_str();
-        // RFC 3986 relativization yields "" when the target equals the base;
-        // the W3C compaction test `compact#t0076` expects the last path segment
-        // of the base instead. When the base itself ends in `/` that segment is
-        // empty too, so fall back to "./" — which also resolves back to the
-        // base — rather than emitting `"@id": ""`.
-        let out = if s.is_empty() {
-            match base.as_str().rsplit('/').next() {
-                Some(segment) if !segment.is_empty() => segment.to_string(),
-                _ => "./".to_string(),
-            }
-        } else {
-            s.to_string()
-        };
-        return Ok(Some(Arc::from(disambiguate_keyword(out))));
+        // Only an IRI under the base's scheme and authority is made relative.
+        // RFC 3986 would write any other as a network-path reference
+        // (`//host/path`), which resolves back to the same IRI but which other
+        // processors never write: jsonld.js keeps such an IRI absolute.
+        if iri.scheme() == base.scheme() && iri.authority() == base.authority() {
+            let rel = iri.relative_to(&base);
+            let s = rel.as_str();
+            // RFC 3986 relativization yields "" when the target equals the base;
+            // the W3C compaction test `compact#t0076` expects the last path segment
+            // of the base instead. When the base itself ends in `/` that segment is
+            // empty too, so fall back to "./" — which also resolves back to the
+            // base — rather than emitting `"@id": ""`.
+            let out = if s.is_empty() {
+                match base.as_str().rsplit('/').next() {
+                    Some(segment) if !segment.is_empty() => segment.to_string(),
+                    _ => "./".to_string(),
+                }
+            } else {
+                s.to_string()
+            };
+            return Ok(Some(Arc::from(disambiguate_keyword(out))));
+        }
     }
 
     // Finally, return var as is.
@@ -788,6 +794,28 @@ mod tests {
 
         let compacted = compact_iri(no_vocabulary(), &context, &term, false, false, Options::default()).unwrap();
         assert_eq!(compacted.as_deref(), Some("./"));
+    }
+
+    /// An IRI is made relative to the base only under the base's scheme and
+    /// authority, port included; any other stays absolute, where RFC 3986
+    /// would write a network-path reference.
+    #[test]
+    fn only_an_iri_under_the_base_authority_is_made_relative() {
+        let mut context: Context<IriBuf, BlankIdBuf> = Context::new(None);
+        context.set_base_iri(Some(IriBuf::new("http://example.com/base/".to_string()).unwrap()));
+
+        for (iri, compacted) in [
+            ("http://example.com/base/node", "node"),
+            ("http://example.com/other/node", "../other/node"),
+            ("http://example.net/base/node", "http://example.net/base/node"),
+            ("http://example.community/base/node", "http://example.community/base/node"),
+            ("http://example.com:8080/base/node", "http://example.com:8080/base/node"),
+            ("https://example.com/base/node", "https://example.com/base/node"),
+        ] {
+            let term = Term::<IriBuf, BlankIdBuf>::Id(Id::Valid(ValidId::Iri(IriBuf::new(iri.to_string()).unwrap())));
+            let result = compact_iri(no_vocabulary(), &context, &term, false, false, Options::default()).unwrap();
+            assert_eq!(result.as_deref(), Some(compacted), "{iri}");
+        }
     }
 
     /// Keywords compact to the aliases the context defines for them, and to
