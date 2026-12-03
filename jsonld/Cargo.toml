@@ -13,7 +13,7 @@ description = "JSON-LD implementation"
 documentation = "https://docs.rs/jsonld"
 readme.workspace = true
 # The W3C conformance suite lives in a 34MB git submodule; shipping it would
-# blow past the crates.io package size limit (and it is W3C-licensed). The four
+# blow past the crates.io package size limit (and it is W3C-licensed). The five
 # runners below generate their cases from that submodule's manifests through
 # `jsonld-testing`, which is unpublished and depended on by path, so in a
 # published crate they would fail to compile rather than run: neither their
@@ -26,6 +26,7 @@ exclude = [
     "tests/compact.rs",
     "tests/expand.rs",
     "tests/flatten.rs",
+    "tests/remote_doc.rs",
     "tests/to_rdf.rs",
     "benches/shared_context.rs",
     "benches/context_processing.rs",
@@ -73,6 +74,9 @@ iri-rs = { version = "4.1.1", features = ["static"] }
 # is not published, and a versioned entry would make `cargo publish` demand it
 # on crates.io (circular with this crate).
 jsonld-testing = { path = "../jsonld-testing" }
+# The remote document suite reads its documents over HTTP, so every test build
+# has the HTTP loader, and `cargo test` runs the suite without a feature flag.
+jsonld-core = { workspace = true, features = ["reqwest"] }
 mimalloc = { version = "0.1.52", default-features = false }
 n-quads = "0.22.0"
 serde_json = "1.0.154"
