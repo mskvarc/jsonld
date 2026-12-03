@@ -135,8 +135,56 @@ fn each_layer_of_an_error_describes_itself_once() {
         [
             format!("context extraction from `{INVALID_REMOTE}` failed"),
             "invalid `@context` entry".to_owned(),
-            "Invalid entry `speed`".to_owned(),
+            "invalid entry `speed`".to_owned(),
             "unexpected number, expected string or object".to_owned(),
         ]
     );
+}
+
+/// A remote context nothing serves.
+const MISSING_REMOTE: &str = "http://example.com/missing.jsonld";
+
+/// The URL of the remote context `error` failed to load, through the
+/// accessors a caller reads it with.
+fn missing_context_of<E>(error: Option<&Error<E>>) -> String {
+    let error = error.expect("the failure is a context processing failure");
+    let Some(ContextLoadError::LoadingDocumentFailed(load)) = error.loading_error() else {
+        panic!("expected a remote context that failed to load, got {}", error.code());
+    };
+    load.target.as_str().to_owned()
+}
+
+/// A scoped context that fails to load is an invalid scoped context
+/// (Create Term Definition step 21.3), located in its term, and the remote
+/// context that failed is found past both.
+#[test]
+fn a_scoped_context_that_fails_to_load_is_found_past_its_term() {
+    let error = processing_error(&format!(r#"{{"t": {{"@id": "http://example.com/t", "@context": "{MISSING_REMOTE}"}}}}"#));
+    let (term, cause) = located(&error);
+    assert_eq!(term.as_str(), "t");
+    assert_eq!(cause, ErrorCode::InvalidScopedContext);
+    assert_eq!(missing_context_of(Some(&error)), MISSING_REMOTE);
+}
+
+/// Expansion and compaction both expose the context that failed to load,
+/// whether the document names it or the operation is given it.
+#[test]
+fn the_processor_errors_expose_the_context_that_failed_to_load() {
+    use jsonld::JsonLdProcessor;
+
+    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    let loader = loader();
+    let document = |body: String| {
+        let (json, _) = Value::parse_str(&body).unwrap();
+        RemoteDocument::new(Some(IriBuf::new("http://example.com/doc.jsonld".to_owned()).unwrap()), None, json)
+    };
+
+    let named = document(format!(r#"{{"@context": "{MISSING_REMOTE}", "@id": "http://example.com/n"}}"#));
+    let expanded = runtime.block_on(named.expand(&loader)).expect_err("the named context does not load");
+    assert_eq!(missing_context_of(expanded.context_processing_error()), MISSING_REMOTE);
+
+    let plain = document(r#"{"@id": "http://example.com/n", "http://example.com/p": "v"}"#.to_owned());
+    let given = RemoteContextReference::Iri(IriBuf::new(MISSING_REMOTE.to_owned()).unwrap());
+    let compacted = runtime.block_on(plain.compact(given, &loader)).expect_err("the given context does not load");
+    assert_eq!(missing_context_of(compacted.context_processing_error()), MISSING_REMOTE);
 }

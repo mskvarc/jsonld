@@ -9,42 +9,42 @@ use rdfx::vocabulary::VocabularyMut;
 #[non_exhaustive]
 pub enum InvalidValue {
     /// The `@language` entry of the value object is not a string.
-    #[error("Invalid language tagged string")]
+    #[error("invalid language tagged string")]
     LanguageTaggedString,
 
     /// The `@direction` entry of the value object is neither `"ltr"` nor
     /// `"rtl"`.
-    #[error("Invalid base `@direction`")]
+    #[error("invalid base `@direction`")]
     BaseDirection,
 
     /// The `@index` entry of the value object is not a string.
-    #[error("Invalid `@index` value")]
+    #[error("invalid `@index` value")]
     IndexValue,
 
     /// The `@type` entry of the value object is not a string, or does not
     /// expand to an IRI or to `@json`.
-    #[error("Invalid typed value")]
+    #[error("invalid typed value")]
     TypedValue,
 
     /// The value object has an entry other than `@value`, `@type`,
     /// `@language`, `@direction` and `@index`, or combines `@type` with
     /// `@language` or `@direction`.
-    #[error("Invalid value object")]
+    #[error("invalid value object")]
     ValueObject,
 
     /// The `@value` entry holds an array or a map where only a scalar or
     /// `null` is allowed. A `@type` of `@json` lifts that restriction.
-    #[error("Invalid value object value")]
+    #[error("invalid value object value")]
     ValueObjectValue,
 
     /// The value object carries `@language` or `@direction` but its `@value`
     /// is not a string, so it cannot be tagged.
-    #[error("Invalid language tagged value")]
+    #[error("invalid language tagged value")]
     LanguageTaggedValue,
 
     /// The `@type` entry had to be expanded through the vocabulary mapping
     /// (`@vocab`), which the [`Policy`](crate::Policy) in use forbids.
-    #[error("Forbidden use of `@vocab`")]
+    #[error("forbidden use of `@vocab`")]
     ForbiddenVocab,
 }
 

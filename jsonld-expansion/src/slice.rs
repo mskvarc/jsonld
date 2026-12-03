@@ -4,8 +4,11 @@ use rdfx::vocabulary::VocabularyMut;
 use std::hash::Hash;
 
 /// Error of [`expand_slice`].
+///
+/// Not `non_exhaustive`: a slice either is no JSON text or does not expand,
+/// and the second case is the open [`Error`], so a caller handles both and
+/// nothing else.
 #[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
 pub enum SliceExpansionError<E> {
     /// The bytes are not one well-formed JSON text (RFC 8259).
     #[error("invalid JSON")]

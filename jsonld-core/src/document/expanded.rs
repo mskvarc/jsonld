@@ -482,8 +482,11 @@ impl<T: Eq + Hash, B: Eq + Hash> TryFromJson<T, B> for ExpandedDocument<T, B> {
 }
 
 /// Error reading an expanded document from its JSON text.
+///
+/// Not `non_exhaustive`: the text either is no JSON or is not expanded
+/// JSON-LD, and the second case is the open [`InvalidExpandedJson`], so a
+/// caller handles both and nothing else.
 #[derive(Debug, thiserror::Error)]
-#[non_exhaustive]
 pub enum ExpandedJsonTextError {
     /// The bytes are not one well-formed JSON text (RFC 8259).
     #[error("invalid JSON")]

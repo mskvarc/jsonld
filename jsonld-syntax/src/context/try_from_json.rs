@@ -17,7 +17,7 @@ use iri_rs::IriRefBuf;
 /// the error names the term or keyword whose value is invalid.
 #[non_exhaustive]
 pub enum InvalidContext {
-    #[error("Invalid entry `{key}`")]
+    #[error("invalid entry `{key}`")]
     /// An entry of a context definition or of an expanded term definition is
     /// invalid. Holds the entry's key, a term or a keyword, and the error its
     /// value raised, itself located when the value is a term definition or a
@@ -30,7 +30,7 @@ pub enum InvalidContext {
         error: Box<InvalidContext>,
     },
 
-    #[error("Invalid IRI reference: {0}")]
+    #[error("invalid IRI reference: {0}")]
     /// A context entry was a string that is not a valid IRI reference. Holds
     /// the rejected string.
     InvalidIriRef(String),
@@ -40,27 +40,27 @@ pub enum InvalidContext {
     /// kinds that would have been accepted, which the message both names.
     Unexpected(jstrict::Kind, &'static [jstrict::Kind]),
 
-    #[error("Invalid `@direction`")]
+    #[error("invalid `@direction`")]
     /// A `@direction` entry was a string other than `"ltr"` or `"rtl"`.
     InvalidDirection,
 
-    #[error("Duplicate key")]
+    #[error("duplicate key")]
     /// The same key appeared twice in a context definition or in a term
     /// definition.
     DuplicateKey,
 
-    #[error("Invalid term definition")]
+    #[error("invalid term definition")]
     /// A term definition, or a structured entry of a context definition such as
     /// `@type` or `@version`, held an entry or a value the grammar does not
     /// allow there.
     InvalidTermDefinition,
 
-    #[error("Invalid `@nest` value `{0}`")]
+    #[error("invalid `@nest` value `{0}`")]
     /// A `@nest` entry held a keyword other than `@nest`. Holds the rejected
     /// string.
     InvalidNestValue(String),
 
-    #[error("Context too deeply nested")]
+    #[error("context too deeply nested")]
     /// Scoped-context nesting exceeds [`MAX_CONTEXT_DEPTH`].
     TooDeep,
 }
@@ -607,7 +607,7 @@ mod tests {
     #[test]
     fn a_value_of_the_wrong_kind_names_the_kinds_expected() {
         let error = refusal(r#"{"@propagate": "not boolean"}"#);
-        assert_eq!(error.to_string(), "Invalid entry `@propagate`");
+        assert_eq!(error.to_string(), "invalid entry `@propagate`");
         let cause = std::error::Error::source(&error).unwrap();
         assert_eq!(cause.to_string(), "unexpected string, expected boolean");
         assert!(cause.source().is_none());

@@ -6,7 +6,7 @@ use std::{io::IsTerminal, path::PathBuf, process::ExitCode, str::FromStr};
 use clap::Parser;
 use contextual::WithContext;
 use iri_rs::IriBuf;
-use jsonld::{JsonLdProcessor, LD_JSON_MEDIA_TYPE, Print, RemoteDocument, RemoteDocumentReference, syntax::Parse};
+use jsonld::{ErrorChain, JsonLdProcessor, LD_JSON_MEDIA_TYPE, Print, RemoteDocument, RemoteDocumentReference, syntax::Parse};
 use rdfx::vocabulary::{IriIndex, IriVocabulary, IriVocabularyMut};
 use tracing::Level;
 
@@ -187,28 +187,6 @@ fn max_level(verbosity: u8) -> Level {
         2 => Level::INFO,
         3 => Level::DEBUG,
         _ => Level::TRACE,
-    }
-}
-
-/// Displays an error followed by each error of its [`source`] chain, joined
-/// by `: `.
-///
-/// The errors of the `jsonld` crates describe their own layer only and expose
-/// their cause as their source, so the error alone would not say why it
-/// happened.
-///
-/// [`source`]: std::error::Error::source
-struct ErrorChain<'a>(&'a dyn std::error::Error);
-
-impl std::fmt::Display for ErrorChain<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{}", self.0)?;
-        let mut cause = self.0.source();
-        while let Some(error) = cause {
-            write!(f, ": {error}")?;
-            cause = error.source();
-        }
-        Ok(())
     }
 }
 

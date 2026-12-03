@@ -63,12 +63,12 @@ pub enum LiteralExpansionError {
     /// The active property has a type mapping that is neither `@id`, `@vocab`,
     /// `@none` nor an IRI, so it cannot be used as the datatype of the
     /// literal.
-    #[error("Invalid `@type` value")]
+    #[error("invalid `@type` value")]
     InvalidTypeValue,
 
     /// The value had to be expanded through the vocabulary mapping (`@vocab`),
     /// which the [`Policy`](crate::Policy) in use forbids.
-    #[error("Forbidden use of `@vocab`")]
+    #[error("forbidden use of `@vocab`")]
     ForbiddenVocab,
 
     /// The active property has an `@id` type mapping, but the value expanded

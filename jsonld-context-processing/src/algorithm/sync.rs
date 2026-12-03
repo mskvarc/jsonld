@@ -782,7 +782,7 @@ where
                             if matches!(e.cause(), Error::ContextOverflow) {
                                 e
                             } else {
-                                Error::InvalidScopedContext
+                                Error::InvalidScopedContext(Box::new(e))
                             }
                         })?;
 

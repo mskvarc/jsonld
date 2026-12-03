@@ -23,6 +23,8 @@ mod container;
 pub mod context;
 mod deserialization;
 mod document;
+mod error_chain;
+pub use error_chain::ErrorChain;
 pub mod flattening;
 mod hash;
 /// Node identifiers, valid or not.

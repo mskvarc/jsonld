@@ -185,6 +185,17 @@ impl<E> ExpandError<E> {
             Self::Loading(e) => e.code(),
         }
     }
+
+    /// The context processing failure this error is or wraps, wherever the
+    /// operation met it: a context the document names, one given to the
+    /// operation, or a scoped context met on the way.
+    #[must_use]
+    pub fn context_processing_error(&self) -> Option<&context_processing::Error<E>> {
+        match self {
+            Self::ContextProcessing(error) | Self::Expansion(expansion::Error::ContextProcessing(error)) => Some(error),
+            Self::Expansion(_) | Self::Loading(_) => None,
+        }
+    }
 }
 
 impl<E> From<expansion::Error<E>> for ExpandError<E> {
@@ -234,6 +245,18 @@ impl<E> CompactError<E> {
             Self::Expand(e) => e.code(),
             Self::ContextProcessing(e) => e.code(),
             Self::Compaction(e) => e.code(),
+        }
+    }
+
+    /// The context processing failure this error is or wraps, wherever the
+    /// operation met it: a context the document names, one given to the
+    /// operation, or a scoped context met on the way.
+    #[must_use]
+    pub fn context_processing_error(&self) -> Option<&context_processing::Error<E>> {
+        match self {
+            Self::ContextProcessing(error) | Self::Compaction(compaction::Error::ContextProcessing(error)) => Some(error),
+            Self::Expand(error) => error.context_processing_error(),
+            Self::Compaction(_) => None,
         }
     }
 }
@@ -290,6 +313,18 @@ impl<I, B, E> FlattenError<I, B, E> {
             Self::Expand(e) => e.code(),
             Self::Compact(e) => e.code(),
             Self::Flattening(e) => e.code(),
+        }
+    }
+
+    /// The context processing failure this error is or wraps, wherever the
+    /// operation met it: a context the document names, one given to the
+    /// operation, or a scoped context met on the way.
+    #[must_use]
+    pub fn context_processing_error(&self) -> Option<&context_processing::Error<E>> {
+        match self {
+            Self::Expand(error) => error.context_processing_error(),
+            Self::Compact(error) => error.context_processing_error(),
+            Self::Flattening(_) => None,
         }
     }
 }
@@ -386,6 +421,19 @@ impl<E> JsonLdError<E> {
             Self::Expansion(e) => e.code(),
             Self::Compaction(e) => e.code(),
             Self::Flattening(e) => e.code(),
+        }
+    }
+
+    /// The context processing failure this error is or wraps, wherever the
+    /// operation met it: a context the document names, one given to the
+    /// operation, or a scoped context met on the way.
+    #[must_use]
+    pub fn context_processing_error(&self) -> Option<&context_processing::Error<E>> {
+        match self {
+            Self::ContextProcessing(error)
+            | Self::Expansion(expansion::Error::ContextProcessing(error))
+            | Self::Compaction(compaction::Error::ContextProcessing(error)) => Some(error),
+            Self::Loading(_) | Self::Expansion(_) | Self::Compaction(_) | Self::Flattening(_) => None,
         }
     }
 }

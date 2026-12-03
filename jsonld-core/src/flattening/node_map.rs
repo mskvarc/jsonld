@@ -12,7 +12,7 @@ use std::hash::Hash;
 ///
 /// Raised when a single node is declared with two different indexes.
 #[derive(Clone, Debug, thiserror::Error)]
-#[error("Index `{defined_index}` conflicts with index `{conflicting_index}`")]
+#[error("index `{defined_index}` conflicts with index `{conflicting_index}`")]
 pub struct ConflictingIndexes<T, B> {
     /// Node carrying the conflicting indexes.
     pub node_id: Id<T, B>,

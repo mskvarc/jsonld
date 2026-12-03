@@ -5,7 +5,7 @@ use jsonld_syntax::ErrorCode;
 /// Error raised while expanding a document.
 #[non_exhaustive]
 pub enum Error<E = std::convert::Infallible> {
-    #[error("Invalid context")]
+    #[error("invalid context")]
     /// The value of an `@context` entry is not a valid JSON-LD context.
     ContextSyntax(#[from] jsonld_syntax::context::InvalidContext),
 
@@ -14,67 +14,67 @@ pub enum Error<E = std::convert::Infallible> {
     /// the failures of the document loader fetching a remote context.
     ContextProcessing(jsonld_context_processing::Error<E>),
 
-    #[error("Invalid `@index` value")]
+    #[error("invalid `@index` value")]
     /// An `@index` entry has a value that is not a string.
     InvalidIndexValue,
 
-    #[error("Invalid set or list object")]
+    #[error("invalid set or list object")]
     /// A `@set` or `@list` object has an entry other than `@set`/`@list` and
     /// `@index`.
     InvalidSetOrListObject,
 
-    #[error("Invalid `@reverse` property map")]
+    #[error("invalid `@reverse` property map")]
     /// A key of a `@reverse` map expands to a keyword, or a keyword entry was
     /// found while `@reverse` is the active property.
     InvalidReversePropertyMap,
 
-    #[error("Invalid `@type` value")]
+    #[error("invalid `@type` value")]
     /// An `@type` entry is not a string or an array of strings, or one of its
     /// values does not expand to an IRI or blank node identifier.
     InvalidTypeValue,
 
-    #[error("Key `{0}` expansion failed")]
+    #[error("key `{0}` expansion failed")]
     /// The given key could not be expanded into an IRI, and the [`Policy`] in
     /// use rejects such keys instead of dropping them.
     ///
     /// [`Policy`]: crate::Policy
     KeyExpansionFailed(String),
 
-    #[error("Invalid `@reverse` property value")]
+    #[error("invalid `@reverse` property value")]
     /// A reverse property has a value that is not a node object, which cannot
     /// be the subject of the reversed relation.
     InvalidReversePropertyValue,
 
-    #[error("Invalid `@language` map value")]
+    #[error("invalid `@language` map value")]
     /// A language map (`@container: @language`) has a value that is neither a
     /// string, `null`, nor an array of those.
     InvalidLanguageMapValue,
 
-    #[error("Colliding keywords")]
+    #[error("colliding keywords")]
     /// Two distinct keys of the same node object expand to the same keyword.
     ///
     /// In JSON-LD 1.1 this is tolerated for `@included` and `@type`, whose
     /// values are merged instead.
     CollidingKeywords,
 
-    #[error("Invalid `@id` value")]
+    #[error("invalid `@id` value")]
     /// An `@id` entry has a value that is not a string.
     InvalidIdValue,
 
-    #[error("Invalid `@included` value")]
+    #[error("invalid `@included` value")]
     /// An `@included` entry contains something else than node objects.
     InvalidIncludedValue,
 
-    #[error("Invalid `@reverse` value")]
+    #[error("invalid `@reverse` value")]
     /// A `@reverse` entry has a value that is not a map.
     InvalidReverseValue,
 
-    #[error("Invalid `@nest` value")]
+    #[error("invalid `@nest` value")]
     /// An `@nest` entry has a value that is not a map (or an array of maps),
     /// or one of those maps has an entry expanding to `@value`.
     InvalidNestValue,
 
-    #[error("Duplicate key `{0}`")]
+    #[error("duplicate key `{0}`")]
     /// The given key appears twice in the same JSON object.
     DuplicateKey(jstrict::object::Key),
 
@@ -88,12 +88,12 @@ pub enum Error<E = std::convert::Infallible> {
     /// [`InvalidValue`](crate::InvalidValue).
     Value(crate::InvalidValue),
 
-    #[error("Forbidden use of `@vocab`")]
+    #[error("forbidden use of `@vocab`")]
     /// A key could only be expanded through the vocabulary mapping (`@vocab`),
     /// which the [`Policy`](crate::Policy) in use forbids.
     ForbiddenVocab,
 
-    #[error("List of lists")]
+    #[error("list of lists")]
     /// A list object was found among the items of another list object.
     ///
     /// JSON-LD 1.0 only: 1.1 allows lists of lists.

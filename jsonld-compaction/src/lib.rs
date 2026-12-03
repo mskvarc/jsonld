@@ -67,19 +67,19 @@ pub enum Error<E = std::convert::Infallible> {
     /// See [`IriConfusedWithPrefix`] for the exact condition.
     IriConfusedWithPrefix,
 
-    #[error("Invalid `@nest` value")]
+    #[error("invalid `@nest` value")]
     /// A term definition's `@nest` value is neither `@nest` itself nor a term
     /// of the active context that expands to `@nest`.
     InvalidNestValue,
 
-    #[error("Colliding compacted entry")]
+    #[error("colliding compacted entry")]
     /// The compaction target of a map-based container or `@nest` entry
     /// already holds a non-map value: two terms compacted to the same key
     /// with incompatible shapes. The JSON-LD specification does not define
     /// an output for this state.
     CollidingEntry,
 
-    #[error("Compaction to list of lists")]
+    #[error("compaction to list of lists")]
     /// A term whose container mapping is `@list` was given a second list,
     /// which a compacted document can only write as a list of lists.
     ///

@@ -214,11 +214,12 @@ pub enum Error<E = std::convert::Infallible> {
 
     /// A `@context` inside a term definition failed to process.
     ///
-    /// The underlying error is deliberately replaced by this one, as the
-    /// specification requires. The one exception is
+    /// The specification reports every such failure under this one code
+    /// (Create Term Definition step 21.3); the failure itself is kept as the
+    /// source, so the chain still says why. The one exception is
     /// [`Self::ContextOverflow`], which is passed through unchanged: a
     /// resource limit says nothing about the scoped context's validity.
-    InvalidScopedContext,
+    InvalidScopedContext(Box<Error<E>>),
 
     /// A term marked `@protected` was redefined with a different meaning,
     /// outside of a scope allowed to override protected terms.
@@ -259,31 +260,31 @@ pub enum Error<E = std::convert::Infallible> {
 impl<E> fmt::Display for Error<E> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::TermDefinition { term, .. } => write!(f, "Invalid definition of `{term}`"),
-            Self::InvalidContextNullification => f.write_str("Invalid context nullification"),
-            Self::LoadingDocumentFailed => f.write_str("Remote document loading failed"),
-            Self::ProcessingModeConflict => f.write_str("Processing mode conflict"),
-            Self::InvalidContextEntry => f.write_str("Invalid `@context` entry"),
-            Self::InvalidImportValue => f.write_str("Invalid `@import` value"),
-            Self::InvalidRemoteContext => f.write_str("Invalid remote context"),
-            Self::InvalidBaseIri => f.write_str("Invalid base IRI"),
-            Self::InvalidVocabMapping => f.write_str("Invalid vocabulary mapping"),
-            Self::CyclicIriMapping => f.write_str("Cyclic IRI mapping"),
-            Self::InvalidTermDefinition => f.write_str("Invalid term definition"),
-            Self::KeywordRedefinition => f.write_str("Keyword redefinition"),
-            Self::InvalidProtectedValue => f.write_str("Invalid `@protected` value"),
-            Self::InvalidTypeMapping => f.write_str("Invalid type mapping"),
-            Self::InvalidReverseProperty => f.write_str("Invalid reverse property"),
-            Self::InvalidIriMapping => f.write_str("Invalid IRI mapping"),
-            Self::InvalidKeywordAlias => f.write_str("Invalid keyword alias"),
-            Self::InvalidContainerMapping => f.write_str("Invalid container mapping"),
-            Self::InvalidScopedContext => f.write_str("Invalid scoped context"),
-            Self::ProtectedTermRedefinition => f.write_str("Protected term redefinition"),
+            Self::TermDefinition { term, .. } => write!(f, "invalid definition of `{term}`"),
+            Self::InvalidContextNullification => f.write_str("invalid context nullification"),
+            Self::LoadingDocumentFailed => f.write_str("remote document loading failed"),
+            Self::ProcessingModeConflict => f.write_str("processing mode conflict"),
+            Self::InvalidContextEntry => f.write_str("invalid `@context` entry"),
+            Self::InvalidImportValue => f.write_str("invalid `@import` value"),
+            Self::InvalidRemoteContext => f.write_str("invalid remote context"),
+            Self::InvalidBaseIri => f.write_str("invalid base IRI"),
+            Self::InvalidVocabMapping => f.write_str("invalid vocabulary mapping"),
+            Self::CyclicIriMapping => f.write_str("cyclic IRI mapping"),
+            Self::InvalidTermDefinition => f.write_str("invalid term definition"),
+            Self::KeywordRedefinition => f.write_str("keyword redefinition"),
+            Self::InvalidProtectedValue => f.write_str("invalid `@protected` value"),
+            Self::InvalidTypeMapping => f.write_str("invalid type mapping"),
+            Self::InvalidReverseProperty => f.write_str("invalid reverse property"),
+            Self::InvalidIriMapping => f.write_str("invalid IRI mapping"),
+            Self::InvalidKeywordAlias => f.write_str("invalid keyword alias"),
+            Self::InvalidContainerMapping => f.write_str("invalid container mapping"),
+            Self::InvalidScopedContext(_) => f.write_str("invalid scoped context"),
+            Self::ProtectedTermRedefinition => f.write_str("protected term redefinition"),
             // Transparent: the loading error describes itself.
             Self::ContextLoadingFailed(error) => fmt::Display::fmt(error, f),
-            Self::RecursiveContextInclusion => f.write_str("Recursive context inclusion"),
-            Self::ContextOverflow => f.write_str("Context overflow"),
-            Self::ForbiddenVocab => f.write_str("Use of forbidden `@vocab`"),
+            Self::RecursiveContextInclusion => f.write_str("recursive context inclusion"),
+            Self::ContextOverflow => f.write_str("context overflow"),
+            Self::ForbiddenVocab => f.write_str("use of forbidden `@vocab`"),
         }
     }
 }
@@ -294,7 +295,7 @@ where
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::TermDefinition { error, .. } => Some(error.as_ref()),
+            Self::TermDefinition { error, .. } | Self::InvalidScopedContext(error) => Some(error.as_ref()),
             // Transparent, as its `Display` is: the source is the loading
             // error's own.
             Self::ContextLoadingFailed(error) => std::error::Error::source(error),
@@ -332,6 +333,18 @@ impl<E> Error<E> {
         }
     }
 
+    /// The remote context that failed to load, when that is what this error
+    /// is: past the term definition locating it, and past a scoped context
+    /// that failed because of it.
+    #[must_use]
+    pub fn loading_error(&self) -> Option<&ContextLoadError<E>> {
+        match self.cause() {
+            Self::ContextLoadingFailed(error) => Some(error),
+            Self::InvalidScopedContext(error) => error.loading_error(),
+            _ => None,
+        }
+    }
+
     /// Locates this error in the definition of `term`, unless it is already
     /// located in a term `term` depends on.
     pub(crate) fn in_definition_of(self, term: KeyOrKeywordRef) -> Self {
@@ -366,7 +379,7 @@ impl<E> Error<E> {
             Self::InvalidIriMapping => ErrorCode::InvalidIriMapping,
             Self::InvalidKeywordAlias => ErrorCode::InvalidKeywordAlias,
             Self::InvalidContainerMapping => ErrorCode::InvalidContainerMapping,
-            Self::InvalidScopedContext => ErrorCode::InvalidScopedContext,
+            Self::InvalidScopedContext(_) => ErrorCode::InvalidScopedContext,
             Self::ProtectedTermRedefinition => ErrorCode::ProtectedTermRedefinition,
             Self::ContextLoadingFailed(error) => error.code(),
             Self::RecursiveContextInclusion => ErrorCode::RecursiveContextInclusion,
