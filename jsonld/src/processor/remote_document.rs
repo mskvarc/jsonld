@@ -21,7 +21,7 @@ use crate::{
     expansion::{self, Expand},
 };
 use contextual::WithContext;
-use jsonld_core::{Document, RemoteContextReference};
+use jsonld_core::{ContextLoadError, Document, RemoteContext, RemoteContextReference};
 use rdfx::{LocalGenerator, vocabulary::VocabularyMut};
 use std::hash::Hash;
 
@@ -65,50 +65,39 @@ impl<I> JsonLdProcessor<I> for RemoteDocument<I> {
         let mut active_context = Context::new(options.base.clone().or_else(|| self.url().cloned()));
 
         if let Some(expand_context) = options.expand_context.take() {
-            let context_document = expand_context
-                .load_context_with(vocabulary, loader)
-                .await
-                .map_err(ExpandError::ContextLoading)?;
-            // A context read from a URL resolves against the URL it was finally
-            // read from (JSON-LD 1.1 API section 4.1.2 step 5.2.6), one held in
-            // memory against the original base URL.
-            let context_base = context_document.url().or(active_context.original_base_url()).cloned();
-            active_context = context_document
-                .into_document()
-                .process_full(
-                    vocabulary,
-                    &active_context,
-                    loader,
-                    context_base,
-                    options.context_processing_options(),
-                    &mut warnings,
-                )
-                .await
-                .map_err(ExpandError::ContextProcessing)?
-                .into_processed();
+            let context = load_context(expand_context, vocabulary, loader).await.map_err(ExpandError::ContextLoading)?;
+            // One held in memory resolves against the original base URL.
+            let base_url = active_context.original_base_url().cloned();
+            active_context = process_context_document(
+                &context,
+                vocabulary,
+                &active_context,
+                loader,
+                base_url,
+                options.context_processing_options(),
+                &mut warnings,
+            )
+            .await
+            .map_err(ExpandError::ContextProcessing)?
+            .into_processed();
         }
 
         if let Some(context_url) = self.context_url() {
-            let context_document = RemoteDocumentReference::Iri(context_url.clone())
-                .load_context_with(vocabulary, loader)
+            let context = load_context(RemoteDocumentReference::Iri(context_url.clone()), vocabulary, loader)
                 .await
                 .map_err(ExpandError::ContextLoading)?;
-            // The context resolves against the URL it was finally read from
-            // (JSON-LD 1.1 API section 4.1.2 step 5.2.6).
-            let context_base = context_document.url().unwrap_or(context_url).clone();
-            active_context = context_document
-                .into_document()
-                .process_full(
-                    vocabulary,
-                    &active_context,
-                    loader,
-                    Some(context_base),
-                    options.context_processing_options(),
-                    &mut warnings,
-                )
-                .await
-                .map_err(ExpandError::ContextProcessing)?
-                .into_processed();
+            active_context = process_context_document(
+                &context,
+                vocabulary,
+                &active_context,
+                loader,
+                None,
+                options.context_processing_options(),
+                &mut warnings,
+            )
+            .await
+            .map_err(ExpandError::ContextProcessing)?
+            .into_processed();
         }
 
         self.document()
@@ -283,5 +272,63 @@ impl<I> JsonLdProcessor<I> for RemoteDocumentReference<I, jstrict::Value> {
     {
         let doc = self.loaded_with(vocabulary, loader).await?;
         JsonLdProcessor::flatten_full(doc.as_ref(), vocabulary, generator, context, loader, options, warnings).await
+    }
+}
+
+/// Loads the context `reference` names.
+///
+/// A context named by URL keeps the URL it was read from: the one the loader
+/// reports, else the one it was named by.
+async fn load_context<N, L>(
+    reference: RemoteContextReference<N::Iri>,
+    vocabulary: &mut N,
+    loader: &L,
+) -> Result<RemoteContext<N::Iri>, ContextLoadError<L::Error>>
+where
+    N: VocabularyMut,
+    N::Iri: Clone + Eq + Hash,
+    L: Loader,
+{
+    let named_url = match &reference {
+        RemoteDocumentReference::Iri(url) => Some(url.clone()),
+        RemoteDocumentReference::Loaded(_) => None,
+    };
+    let mut document = reference.load_context_with(vocabulary, loader).await?;
+    if document.url().is_none() {
+        document.set_url(named_url);
+    }
+    Ok(document)
+}
+
+/// Processes the `@context` of `document` on top of `active_context`.
+///
+/// A context read from a URL is processed as the remote context it is, as the
+/// context processing algorithm processes one it dereferences (JSON-LD 1.1 API
+/// section 4.1.2, step 5.2.6): against that URL, and with any `@base` entry in
+/// it ignored (step 5.7). One held in memory is processed against `base_url`.
+async fn process_context_document<'l, N, L, W>(
+    document: &'l RemoteContext<N::Iri>,
+    vocabulary: &mut N,
+    active_context: &Context<N::Iri, N::BlankId>,
+    loader: &L,
+    base_url: Option<N::Iri>,
+    options: context_processing::Options,
+    warnings: W,
+) -> Result<context_processing::Processed<'l, N::Iri, N::BlankId>, context_processing::Error<L::Error>>
+where
+    N: VocabularyMut,
+    N::Iri: Clone + Eq + Hash,
+    N::BlankId: Clone + PartialEq,
+    L: Loader,
+    W: context_processing::WarningHandler<N>,
+{
+    let context = document.document();
+    match document.url() {
+        Some(url) => {
+            context
+                .process_remote_full(vocabulary, active_context, loader, url.clone(), options, warnings)
+                .await
+        }
+        None => context.process_full(vocabulary, active_context, loader, base_url, options, warnings).await,
     }
 }

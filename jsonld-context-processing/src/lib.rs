@@ -385,6 +385,29 @@ pub trait Process {
         L: Loader,
         W: WarningHandler<N>;
 
+    /// Processes this context as the `@context` of a remote document, read from
+    /// `url` after any redirect, on top of `active_context`.
+    ///
+    /// This is how the algorithm processes a context it dereferences itself
+    /// (step 5.2.6): against `url`, and as a remote context, so an `@base`
+    /// entry in it is ignored (step 5.7). It is for a remote context loaded
+    /// before processing starts, such as one an API call names by URL.
+    async fn process_remote_full<N, L, W>(
+        &self,
+        vocabulary: &mut N,
+        active_context: &Context<N::Iri, N::BlankId>,
+        loader: &L,
+        url: N::Iri,
+        options: Options,
+        warnings: W,
+    ) -> Result<Processed<'_, N::Iri, N::BlankId>, Error<L::Error>>
+    where
+        N: VocabularyMut,
+        N::Iri: Clone + Eq + Hash,
+        N::BlankId: Clone + PartialEq,
+        L: Loader,
+        W: WarningHandler<N>;
+
     /// Processes this context as [`Process::process_full`] does, but consults
     /// `cache` first and stores the result on a miss.
     ///

@@ -77,39 +77,47 @@ impl Process for syntax::context::Context {
         L: Loader,
         W: WarningHandler<N>,
     {
-        // Fast path: no remote `@context` IRIs and no `@import` anywhere in
-        // the tree means the entire algorithm runs synchronously — no
-        // boxed `Recursion` per level, no future state machine.
-        if !requires_loader(self) {
-            return process_context_sync(
-                Environment {
-                    vocabulary,
-                    loader,
-                    warnings: &mut warnings,
-                },
-                active_context,
-                self,
-                ProcessingStack::default(),
-                base_url,
-                options,
-                0,
-            );
-        }
+        let env = Environment {
+            vocabulary,
+            loader,
+            warnings: &mut warnings,
+        };
+        run(env, active_context, self, ProcessingStack::default(), base_url, options).await
+    }
 
-        process_context(
-            Environment {
-                vocabulary,
-                loader,
-                warnings: &mut warnings,
-            },
-            active_context,
-            self,
-            ProcessingStack::default(),
-            base_url,
-            options,
-            true,
-        )
-        .await
+    async fn process_remote_full<N, L, W>(
+        &self,
+        vocabulary: &mut N,
+        active_context: &Context<N::Iri, N::BlankId>,
+        loader: &L,
+        url: N::Iri,
+        options: Options,
+        mut warnings: W,
+    ) -> Result<Processed<'_, N::Iri, N::BlankId>, Error<L::Error>>
+    where
+        N: VocabularyMut,
+        N::Iri: Clone + Eq + Hash,
+        N::BlankId: Clone + PartialEq,
+        L: Loader,
+        W: WarningHandler<N>,
+    {
+        // Steps 5.2.3 and 5.2.6, as for a context the algorithm dereferences:
+        // the context is entered into remote contexts, and processed against
+        // the URL it was read from with the options of a remote context.
+        let mut remote_contexts = ProcessingStack::default();
+        remote_contexts.enter(url.clone());
+        let options = Options {
+            processing_mode: options.processing_mode,
+            override_protected: false,
+            propagate: true,
+            vocab: options.vocab,
+        };
+        let env = Environment {
+            vocabulary,
+            loader,
+            warnings: &mut warnings,
+        };
+        run(env, active_context, self, remote_contexts, Some(url), options).await
     }
 
     async fn process_full_with_cache<N, L, W>(
@@ -139,39 +147,42 @@ impl Process for syntax::context::Context {
         let entry_active = active_context.clone();
         let entry_base_url = base_url.clone();
 
-        let processed = if requires_loader(self) {
-            process_context(
-                Environment {
-                    vocabulary,
-                    loader,
-                    warnings: &mut warnings,
-                },
-                active_context,
-                self,
-                ProcessingStack::default(),
-                base_url,
-                options,
-                true,
-            )
-            .await?
-        } else {
-            process_context_sync(
-                Environment {
-                    vocabulary,
-                    loader,
-                    warnings: &mut warnings,
-                },
-                active_context,
-                self,
-                ProcessingStack::default(),
-                base_url,
-                options,
-                0,
-            )?
+        let env = Environment {
+            vocabulary,
+            loader,
+            warnings: &mut warnings,
         };
+        let processed = run(env, active_context, self, ProcessingStack::default(), base_url, options).await?;
 
         cache.insert(key, entry_active, self.clone(), entry_base_url, options, Arc::new(processed.processed.clone()));
         Ok(processed)
+    }
+}
+
+/// Runs the algorithm over `local_context`, from `remote_contexts`.
+///
+/// Fast path: no remote `@context` IRI and no `@import` anywhere in the tree
+/// means the entire algorithm runs synchronously, with no boxed `Recursion`
+/// per level and no future state machine.
+async fn run<'l: 'a, 'a, N, L, W>(
+    env: Environment<'a, N, L, W>,
+    active_context: &'a Context<N::Iri, N::BlankId>,
+    local_context: &'l syntax::context::Context,
+    remote_contexts: ProcessingStack<N::Iri>,
+    base_url: Option<N::Iri>,
+    options: Options,
+) -> ProcessingResult<'l, N::Iri, N::BlankId, L::Error>
+where
+    N: VocabularyMut,
+    N::Iri: Clone + Eq + Hash,
+    N::BlankId: Clone + PartialEq,
+    L: Loader,
+    W: WarningHandler<N>,
+{
+    if requires_loader(local_context) {
+        process_context(env, active_context, local_context, remote_contexts, base_url, options, true).await
+    } else {
+        process_context_sync(env, active_context, local_context, remote_contexts, base_url, options, 0)
     }
 }
 
