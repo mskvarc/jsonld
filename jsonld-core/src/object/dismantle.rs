@@ -12,6 +12,10 @@ use crate::IndexedObject;
 use std::mem;
 
 /// A descendant waiting to be dropped by [`dismantle`].
+#[allow(
+    clippy::large_enum_variant,
+    reason = "boxing `Node` would allocate while freeing; how much larger it is depends on the hasher feature, so `expect` would go unfulfilled"
+)]
 pub(crate) enum Pending<T, B> {
     /// An object bound to a property, in a graph or in a list.
     Object(IndexedObject<T, B>),

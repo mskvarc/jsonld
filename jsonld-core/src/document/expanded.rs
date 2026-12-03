@@ -18,6 +18,8 @@ use rdfx::{
     vocabulary::{Vocabulary, VocabularyMut},
 };
 use smallvec::SmallVec;
+// `hash_one` is called through `BuildHasher` throughout: the `ahash` hasher
+// has an inherent `hash_one` that a method call would pick instead.
 use std::{
     collections::HashSet,
     hash::{BuildHasher, Hash, Hasher},
@@ -376,7 +378,7 @@ impl<T: Hash + Eq, B: Hash + Eq> ExpandedDocument<T, B> {
         // borrowed mutably below. A clone hashes identically to its original,
         // which is what the cached `full_hash` values rely on.
         let hasher = self.buckets.hasher().clone();
-        let discriminant = hasher.hash_one(Discriminant(&object));
+        let discriminant = BuildHasher::hash_one(&hasher, Discriminant(&object));
 
         // Split the borrow: the bucket lives in `buckets`, the candidates it
         // points at live in `objects`.
@@ -386,10 +388,10 @@ impl<T: Hash + Eq, B: Hash + Eq> ExpandedDocument<T, B> {
         let full_hash = if bucket.is_empty() {
             None
         } else {
-            let full_hash = hasher.hash_one(&object);
+            let full_hash = BuildHasher::hash_one(&hasher, &object);
 
             for entry in bucket.iter_mut() {
-                let candidate = entry.full_hash.get_or_insert_with(|| hasher.hash_one(&objects[entry.index]));
+                let candidate = entry.full_hash.get_or_insert_with(|| BuildHasher::hash_one(&hasher, &objects[entry.index]));
 
                 if *candidate == full_hash && objects[entry.index] == object {
                     return false;
@@ -409,7 +411,7 @@ impl<T: Hash + Eq, B: Hash + Eq> ExpandedDocument<T, B> {
 
     /// Checks whether an equal object is present.
     pub fn contains(&self, object: &IndexedObject<T, B>) -> bool {
-        let discriminant = self.buckets.hasher().hash_one(Discriminant(object));
+        let discriminant = BuildHasher::hash_one(self.buckets.hasher(), Discriminant(object));
 
         match self.buckets.get(&discriminant) {
             Some(bucket) => bucket.iter().any(|entry| self.objects[entry.index] == *object),

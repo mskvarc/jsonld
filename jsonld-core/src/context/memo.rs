@@ -1,6 +1,8 @@
 use hashbrown::{Equivalent, HashTable};
 use once_cell::sync::OnceCell;
 use parking_lot::Mutex;
+// `hash_one` is called through `BuildHasher` throughout: the `ahash` hasher
+// has an inherent `hash_one` that a method call would pick instead.
 use std::hash::{BuildHasher, Hash};
 
 const SHARDS: usize = 16;
@@ -84,7 +86,7 @@ impl<K: Hash + Eq, V: Clone> ShardedMemo<K, V> {
     /// Returns a clone of the value memoised for `key`, if any.
     pub fn get<Q: Hash + Equivalent<K> + ?Sized>(&self, key: &Q) -> Option<V> {
         let shards = self.shards.get()?;
-        let hash = self.hasher.hash_one(key);
+        let hash = BuildHasher::hash_one(&self.hasher, key);
         Self::shard(shards, hash).lock().find(hash, |(k, _)| key.equivalent(k)).map(|(_, v)| v.clone())
     }
 
@@ -95,7 +97,7 @@ impl<K: Hash + Eq, V: Clone> ShardedMemo<K, V> {
         let shards = self
             .shards
             .get_or_init(|| Box::new(std::array::from_fn(|_| Shard(Mutex::new(HashTable::new())))));
-        let hash = self.hasher.hash_one(&key);
+        let hash = BuildHasher::hash_one(&self.hasher, &key);
         let mut shard = Self::shard(shards, hash).lock();
         if let Some(entry) = shard.find_mut(hash, |(k, _)| *k == key) {
             entry.1 = value;
@@ -103,7 +105,7 @@ impl<K: Hash + Eq, V: Clone> ShardedMemo<K, V> {
             if shard.len() >= ENTRIES_PER_SHARD {
                 shard.clear();
             }
-            shard.insert_unique(hash, (key, value), |(k, _)| self.hasher.hash_one(k));
+            shard.insert_unique(hash, (key, value), |(k, _)| BuildHasher::hash_one(&self.hasher, k));
         }
     }
 }
@@ -122,7 +124,7 @@ mod tests {
         memo.insert(0, 0);
         let shards = memo.shards.get().unwrap();
         let first_shard = &shards[0].0;
-        let mut keys = (1..).filter(|key| std::ptr::eq(ShardedMemo::shard(shards, memo.hasher.hash_one(key)), first_shard));
+        let mut keys = (1..).filter(|key| std::ptr::eq(ShardedMemo::shard(shards, BuildHasher::hash_one(&memo.hasher, key)), first_shard));
 
         while first_shard.lock().len() < ENTRIES_PER_SHARD {
             let key = keys.next().unwrap();
