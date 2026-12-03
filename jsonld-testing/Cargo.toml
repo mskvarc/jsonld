@@ -13,9 +13,7 @@ readme.workspace = true
 # Not published: this is a compile-time harness that needs the W3C manifests
 # mounted in the consumer's CARGO_MANIFEST_DIR and assumes direct `jsonld` and
 # `iri-rs` dependencies — it has no crates.io audience. Keeping it private also
-# breaks the jsonld <-> jsonld-testing publish cycle. Note: this crate opts out
-# of the workspace deny-lints on purpose; panicking in a proc macro surfaces as
-# a compile-time diagnostic, not a runtime risk.
+# breaks the jsonld <-> jsonld-testing publish cycle.
 publish = false
 
 [lib]
@@ -30,3 +28,8 @@ quote = "1.0.47"
 rdfx = { version = "0.25.0", features = ["contextual"] }
 syn = { version = "3.0.10", features = ["full"] }
 tokio = { version = "1.54.1", features = ["rt"] }
+
+# This crate opts out of the workspace deny-lints on purpose; panicking in a
+# proc macro surfaces as a compile-time diagnostic, not a runtime risk. The
+# empty table says so to Cargo, which otherwise warns that nothing is inherited.
+[lints]
