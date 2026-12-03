@@ -209,7 +209,7 @@ pub trait CompactFragment<I, B> {
     /// [`Options`], using `vocabulary` to resolve IRI and blank node
     /// identifiers.
     ///
-    /// Warnings are printed to standard error.
+    /// Warnings are reported as `tracing` events.
     async fn compact_fragment_with<'a, N, L>(
         &'a self,
         vocabulary: &'a mut N,
@@ -229,7 +229,7 @@ pub trait CompactFragment<I, B> {
             None,
             loader,
             Options::default(),
-            &mut warning::Print,
+            &mut warning::Tracing,
         )
         .await
     }
@@ -239,7 +239,7 @@ pub trait CompactFragment<I, B> {
     /// [`Options`], for documents that store IRIs and blank node identifiers
     /// inline instead of indexing them through a vocabulary.
     ///
-    /// Warnings are printed to standard error.
+    /// Warnings are reported as `tracing` events.
     async fn compact_fragment<'a, L>(&'a self, active_context: &'a Context<I, B>, loader: &'a mut L) -> CompactFragmentResult<L::Error>
     where
         (): VocabularyMut<Iri = I, BlankId = B>,
@@ -254,7 +254,7 @@ pub trait CompactFragment<I, B> {
             None,
             loader,
             Options::default(),
-            &mut warning::Print,
+            &mut warning::Tracing,
         )
         .await
     }

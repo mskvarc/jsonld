@@ -1,13 +1,14 @@
 //! Command line interface for the `jsonld` crate: fetch, expand, compact
 //! and flatten JSON-LD documents from the shell.
 
-use std::{path::PathBuf, str::FromStr};
+use std::{io::IsTerminal, path::PathBuf, process::ExitCode, str::FromStr};
 
 use clap::Parser;
 use contextual::WithContext;
 use iri_rs::IriBuf;
 use jsonld::{JsonLdProcessor, LD_JSON_MEDIA_TYPE, Print, RemoteDocument, RemoteDocumentReference, syntax::Parse};
 use rdfx::vocabulary::{IriIndex, IriVocabulary, IriVocabularyMut};
+use tracing::Level;
 
 #[derive(Parser)]
 #[command(name = "jsonld-cli", author, version, about, long_about = None)]
@@ -121,9 +122,6 @@ type ReqwestLoaderError = jsonld::loader::reqwest::Error;
 
 #[derive(Debug, thiserror::Error)]
 enum CliError {
-    #[error("logger init failed: {0}")]
-    Logger(#[from] log::SetLoggerError),
-
     #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 
@@ -157,20 +155,42 @@ fn ld_json_mime() -> mediatype::MediaTypeBuf {
 }
 
 #[tokio::main]
-async fn main() {
-    if let Err(e) = run().await {
-        eprintln!("error: {e}");
-        std::process::exit(1);
-    }
-}
-
-async fn run() -> Result<(), CliError> {
+async fn main() -> ExitCode {
     // Parse options.
     let args = Args::parse();
 
-    // Init logger.
-    stderrlog::new().verbosity(args.verbosity as usize).init()?;
+    // Diagnostics, errors included, go to standard error through `tracing`;
+    // the documents the commands produce go to standard output.
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_max_level(max_level(args.verbosity))
+        .with_target(false)
+        .without_time()
+        .init();
 
+    match run(args).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The most verbose level reported for `verbosity`, the number of `-v` flags:
+/// errors only by default, then warnings, information, debugging and tracing.
+fn max_level(verbosity: u8) -> Level {
+    match verbosity {
+        0 => Level::ERROR,
+        1 => Level::WARN,
+        2 => Level::INFO,
+        3 => Level::DEBUG,
+        _ => Level::TRACE,
+    }
+}
+
+async fn run(args: Args) -> Result<(), CliError> {
     let mut vocabulary: rdfx::vocabulary::IndexVocabulary = rdfx::vocabulary::IndexVocabulary::new();
     let loader = jsonld::loader::ReqwestLoader::new();
 
@@ -181,7 +201,7 @@ async fn run() -> Result<(), CliError> {
             if let Some(remote_url) = remote_document.url()
                 && let Some(iri) = vocabulary.iri(remote_url)
             {
-                log::info!("document URL: {iri}");
+                tracing::info!(%iri, "document URL");
             }
 
             println!("{}", remote_document.document().pretty_print());

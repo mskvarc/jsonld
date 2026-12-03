@@ -1,4 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
+use std::fmt::Write;
+
 use contextual::{DisplayWithContext, WithContext};
 use iri_rs::iri;
 use jsonld::{Dereference, JsonLdProcessor, Print, RemoteDocumentReference};
@@ -158,13 +160,11 @@ impl to_rdf::Test {
 
     async fn async_run(self) {
         if !self.options.normative.unwrap_or(true) {
-            log::warn!("ignoring test `{}` (non normative)", self.name);
+            tracing::warn!("ignoring test `{}` (non normative)", self.name);
             return;
         }
 
-        for comment in self.comments {
-            println!("{comment}");
-        }
+        let comments = self.comments.join("\n");
 
         let mut vocabulary: IndexVocabulary = IndexVocabulary::new();
         let mut loader = jsonld::FsLoader::default();
@@ -219,13 +219,11 @@ impl to_rdf::Test {
                     })
                     .collect();
 
-                let success = dataset_equivalent(&dataset, &expected_dataset);
-
-                if !success {
-                    eprintln!("test failed");
-                    eprintln!("output=");
-                    for q in &dataset {
-                        eprintln!(
+                // One quad per line, for the failure message.
+                let quads = |dataset: &IndexedBTreeDataset<IndexTerm>| -> String {
+                    dataset.into_iter().fold(String::new(), |mut out, q| {
+                        writeln!(
+                            out,
                             "{} {} {}{}",
                             q.0.with(&vocabulary),
                             q.1.with(&vocabulary),
@@ -234,25 +232,18 @@ impl to_rdf::Test {
                                 Some(g) => format!(" {}", g.with(&vocabulary)),
                                 None => String::new(),
                             }
-                        );
-                    }
+                        )
+                        .unwrap();
+                        out
+                    })
+                };
 
-                    eprintln!("expected=");
-                    for q in &expected_dataset {
-                        eprintln!(
-                            "{} {} {}{}",
-                            q.0.with(&vocabulary),
-                            q.1.with(&vocabulary),
-                            q.2.with(&vocabulary),
-                            match &q.3 {
-                                Some(g) => format!(" {}", g.with(&vocabulary)),
-                                None => String::new(),
-                            }
-                        );
-                    }
-                }
-
-                assert!(success);
+                assert!(
+                    dataset_equivalent(&dataset, &expected_dataset),
+                    "test failed\n{comments}\noutput=\n{}expected=\n{}",
+                    quads(&dataset),
+                    quads(&expected_dataset)
+                );
             }
             to_rdf::Description::Negative { expected_error_code } => {
                 let json_ld = loader.dereference(&mut vocabulary, input).await.unwrap();
@@ -260,8 +251,10 @@ impl to_rdf::Test {
 
                 match result {
                     Ok(expanded) => {
-                        eprintln!("output=\n{}", expanded.with(&vocabulary).pretty_print());
-                        panic!("expansion succeeded when it should have failed with `{expected_error_code}`")
+                        panic!(
+                            "expansion succeeded when it should have failed with `{expected_error_code}`\n{comments}\noutput=\n{}",
+                            expanded.with(&vocabulary).pretty_print()
+                        )
                     }
                     Err(_e) => {
                         // The test only asserts that expansion failed, not that

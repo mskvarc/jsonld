@@ -55,7 +55,7 @@ impl<B> From<jsonld_context_processing::Warning> for Warning<B> {
 /// the context processing algorithm reports warnings of its own type. This
 /// adapter re-types them so they all reach the single handler given to
 /// [`Expand::expand_full`](crate::Expand::expand_full), rather than the
-/// [`Print`](jsonld_core::warning::Print) handler that context processing
+/// [`Tracing`](jsonld_core::warning::Tracing) handler that context processing
 /// falls back to on its own.
 pub(crate) struct ContextWarnings<'a, W>(pub &'a mut W);
 

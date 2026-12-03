@@ -15,7 +15,7 @@ async fn custom_01() {
 
     let mut generator = rdfx::generator::Blank::new_with_prefix("b".to_string()).unwrap();
 
-    eprintln!("available stack: {:?}", stacker::remaining_stack());
+    tracing::debug!("available stack: {:?}", stacker::remaining_stack());
     doc.to_rdf(&mut generator, &loader).await.unwrap();
 }
 

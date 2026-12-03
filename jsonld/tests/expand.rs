@@ -75,13 +75,11 @@ impl expand::Test {
 
     async fn async_run(self) {
         if !self.options.normative.unwrap_or(true) {
-            log::warn!("ignoring test `{}` (non normative)", self.name);
+            tracing::warn!("ignoring test `{}` (non normative)", self.name);
             return;
         }
 
-        for comment in self.comments {
-            println!("{comment}");
-        }
+        let comments = self.comments.join("\n");
 
         let mut vocabulary: IndexVocabulary = IndexVocabulary::new();
         let mut loader = jsonld::FsLoader::default();
@@ -134,15 +132,12 @@ impl expand::Test {
                 let expected = loader.dereference(&mut vocabulary, expect_iri).await.unwrap().into_document();
                 let expected = jsonld::ExpandedDocument::try_from_json_in(&mut vocabulary, expected).unwrap();
 
-                let success = expanded == expected;
-
-                if !success {
-                    eprintln!("test failed");
-                    eprintln!("output=\n{}", expanded.with(&vocabulary).pretty_print());
-                    eprintln!("expected=\n{}", expected.with(&vocabulary).pretty_print());
-                }
-
-                assert!(success);
+                assert!(
+                    expanded == expected,
+                    "test failed\n{comments}\noutput=\n{}\nexpected=\n{}",
+                    expanded.with(&vocabulary).pretty_print(),
+                    expected.with(&vocabulary).pretty_print()
+                );
             }
             expand::Description::Negative { expected_error_code } => {
                 let json_ld = loader.dereference(&mut vocabulary, input).await.unwrap();
@@ -150,8 +145,10 @@ impl expand::Test {
 
                 match result {
                     Ok(expanded) => {
-                        eprintln!("output=\n{}", expanded.with(&vocabulary).pretty_print());
-                        panic!("expansion succeeded when it should have failed with `{expected_error_code}`")
+                        panic!(
+                            "expansion succeeded when it should have failed with `{expected_error_code}`\n{comments}\noutput=\n{}",
+                            expanded.with(&vocabulary).pretty_print()
+                        )
                     }
                     Err(_e) => {
                         // The test only asserts that expansion failed, not that

@@ -3,8 +3,9 @@ use contextual::{DisplayWithContext, WithContext};
 /// Warning handler.
 ///
 /// This trait is implemented by the unit type `()` which ignores warnings.
-/// You can use [`Print`] or [`PrintWith`] to print warnings on the standard
-/// output or implement your own handler.
+/// You can use [`Tracing`] or [`TracingWith`] to report warnings as
+/// [`tracing`] events, [`WarningBuf`] to collect them, or implement your own
+/// handler.
 pub trait Handler<N, W> {
     /// Handle a warning with the given `vocabulary`.
     fn handle(&mut self, vocabulary: &N, warning: W);
@@ -20,22 +21,29 @@ impl<N, W, H: Handler<N, W>> Handler<N, W> for &mut H {
     }
 }
 
-/// Prints warnings that can be displayed without vocabulary on the standard
-/// output.
-pub struct Print;
+/// Reports warnings that can be displayed without vocabulary as [`tracing`]
+/// events at the `WARN` level.
+///
+/// Nothing is written anywhere unless the application installs a `tracing`
+/// subscriber.
+pub struct Tracing;
 
-impl<N, W: std::fmt::Display> Handler<N, W> for Print {
+impl<N, W: std::fmt::Display> Handler<N, W> for Tracing {
     fn handle(&mut self, _vocabulary: &N, warning: W) {
-        eprintln!("{warning}");
+        tracing::warn!("{warning}");
     }
 }
 
-/// Prints warnings with a given vocabulary on the standard output.
-pub struct PrintWith;
+/// Reports warnings, displayed with a given vocabulary, as [`tracing`] events
+/// at the `WARN` level.
+///
+/// Nothing is written anywhere unless the application installs a `tracing`
+/// subscriber.
+pub struct TracingWith;
 
-impl<N, W: DisplayWithContext<N>> Handler<N, W> for PrintWith {
+impl<N, W: DisplayWithContext<N>> Handler<N, W> for TracingWith {
     fn handle(&mut self, vocabulary: &N, warning: W) {
-        eprintln!("{}", warning.with(vocabulary));
+        tracing::warn!("{}", warning.with(vocabulary));
     }
 }
 

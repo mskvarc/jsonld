@@ -173,7 +173,7 @@ impl Loader for ReqwestLoader {
                 return Err(LoadError::new(url.clone(), Error::TooManyRedirections));
             }
 
-            log::debug!("downloading: {url}");
+            tracing::debug!(%url, "downloading");
             let mut request = self.options.client.get(url.as_str()).header(ACCEPT, &self.accept_header);
 
             if let Some(timeout) = self.options.timeout {
@@ -241,10 +241,10 @@ impl Loader for ReqwestLoader {
                             document,
                         ));
                     }
-                    log::debug!("no valid media type found");
+                    tracing::debug!(%url, "no valid media type found");
                     for link in response.headers().get_all(LINK).into_iter().flat_map(Link::parse_header) {
                         if link.rel() == Some(b"alternate") && link.type_() == Some(b"application/ld+json") {
-                            log::debug!("link found");
+                            tracing::debug!(%url, "alternate JSON-LD link found");
                             if let Ok(resolved) = link.href().resolved(&url)
                                 && let Ok(next) = IriBuf::try_from(resolved)
                             {

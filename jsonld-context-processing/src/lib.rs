@@ -78,12 +78,12 @@ impl<N> contextual::DisplayWithContext<N> for Warning {
 /// Handlers that can receive the [`Warning`]s raised during context processing.
 ///
 /// A blanket alias for [`jsonld_core::warning::Handler<N, Warning>`][h], so any
-/// handler of `Warning` qualifies — including [`warning::Print`] to print them
-/// to standard error, `()` to discard them, and [`warning::WarningBuf`] to
-/// collect them for inspection.
+/// handler of `Warning` qualifies — including [`warning::Tracing`] to report
+/// them as `tracing` events, `()` to discard them, and [`warning::WarningBuf`]
+/// to collect them for inspection.
 ///
 /// [h]: jsonld_core::warning::Handler
-/// [`warning::Print`]: jsonld_core::warning::Print
+/// [`warning::Tracing`]: jsonld_core::warning::Tracing
 /// [`warning::WarningBuf`]: jsonld_core::warning::WarningBuf
 pub trait WarningHandler<N>: jsonld_core::warning::Handler<N, Warning> {}
 
@@ -410,7 +410,7 @@ pub trait Process {
         W: WarningHandler<N>;
 
     /// Processes this context as [`Process::process_full_with_cache`] does,
-    /// printing any warning to standard error.
+    /// reporting any warning as a `tracing` event.
     async fn process_with_cache<N, L>(
         &self,
         vocabulary: &mut N,
@@ -426,12 +426,12 @@ pub trait Process {
         N::BlankId: Clone + Eq + Hash,
         L: Loader,
     {
-        self.process_full_with_cache(vocabulary, active_context, loader, base_url, options, warning::Print, cache)
+        self.process_full_with_cache(vocabulary, active_context, loader, base_url, options, warning::Tracing, cache)
             .await
     }
 
-    /// Processes this context as [`Process::process_full`] does, printing any
-    /// warning to standard error.
+    /// Processes this context as [`Process::process_full`] does, reporting any
+    /// warning as a `tracing` event.
     async fn process_with<N, L>(
         &self,
         vocabulary: &mut N,
@@ -446,11 +446,11 @@ pub trait Process {
         N::BlankId: Clone + PartialEq,
         L: Loader,
     {
-        self.process_full(vocabulary, active_context, loader, base_url, options, warning::Print).await
+        self.process_full(vocabulary, active_context, loader, base_url, options, warning::Tracing).await
     }
 
     /// Processes this context on top of a fresh, empty active context, with the
-    /// default [`Options`], printing any warning to standard error.
+    /// default [`Options`], reporting any warning as a `tracing` event.
     ///
     /// This is the entry point for the `@context` of a document, as opposed to a
     /// scoped context layered on top of an existing one.
@@ -462,7 +462,7 @@ pub trait Process {
         L: Loader,
     {
         let active_context = Context::default();
-        self.process_full(vocabulary, &active_context, loader, base_url, Options::default(), warning::Print)
+        self.process_full(vocabulary, &active_context, loader, base_url, Options::default(), warning::Tracing)
             .await
     }
 }

@@ -10,7 +10,7 @@ use crate::{
     syntax::ErrorCode,
 };
 use iri_rs::IriBuf;
-use jsonld_core::{ContextLoadError, Document, LoadError, RdfQuads, RemoteContextReference, rdf::RdfDirection};
+use jsonld_core::{ContextLoadError, Document, LoadError, RdfQuads, RemoteContextReference, rdf::RdfDirection, warning};
 use rdfx::{
     BlankIdBuf,
     LocalGenerator,
@@ -470,7 +470,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     ///   &mut vocabulary,
     ///   &loader,
     ///   Options::default(),
-    ///   warning::PrintWith
+    ///   warning::TracingWith
     /// ).await.expect("comparison failed"));
     /// # }
     /// ```
@@ -491,7 +491,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// Compare this document against `other` with a custom vocabulary using the
     /// given `options`.
     ///
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     ///
     /// # Example
     ///
@@ -528,13 +528,13 @@ pub trait JsonLdProcessor<Iri>: Sized {
         L: Loader,
         N::BlankId: 'a + Clone + Eq + Hash,
     {
-        self.compare_full(other, vocabulary, loader, options, ()).await
+        self.compare_full(other, vocabulary, loader, options, warning::TracingWith).await
     }
 
     /// Compare this document against `other` with a custom vocabulary.
     ///
     /// Default options are used.
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     ///
     /// # Example
     ///
@@ -575,7 +575,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
 
     /// Compare this document against `other` using the given `options`.
     ///
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     ///
     /// # Example
     ///
@@ -613,7 +613,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// Compare this document against `other` with a custom vocabulary.
     ///
     /// Default options are used.
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     ///
     /// # Example
     ///
@@ -677,7 +677,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     ///     &mut vocabulary,
     ///     &loader,
     ///     Options::default(),
-    ///     warning::PrintWith
+    ///     warning::TracingWith
     ///   )
     ///   .await
     ///   .expect("expansion failed");
@@ -699,7 +699,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// Expand the document with the given `vocabulary` and `loader`, using
     /// the given `options`.
     ///
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is an [`ExpandedDocument`].
     ///
     /// # Example
@@ -739,13 +739,13 @@ pub trait JsonLdProcessor<Iri>: Sized {
         L: Loader,
         N::BlankId: 'a + Clone + Eq + Hash,
     {
-        self.expand_full(vocabulary, loader, options, ()).await
+        self.expand_full(vocabulary, loader, options, warning::TracingWith).await
     }
 
     /// Expand the document with the given `vocabulary` and `loader`.
     ///
     /// Default options are used.
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is an [`ExpandedDocument`].
     ///
     /// # Example
@@ -789,7 +789,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
 
     /// Expand the document with the given `loader` using the given `options`.
     ///
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is an [`ExpandedDocument`].
     ///
     /// # Example
@@ -829,7 +829,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// Expand the document with the given `loader`.
     ///
     /// Default options are used.
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is an [`ExpandedDocument`].
     ///
     /// # Example
@@ -890,7 +890,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
         L: Loader,
         N::BlankId: 'a + Clone + Eq + Hash,
     {
-        self.into_document_full(vocabulary, loader, options, ()).await
+        self.into_document_full(vocabulary, loader, options, warning::TracingWith).await
     }
 
     /// Consumes this `JsonLdProcessor`, returning its document with.
@@ -948,7 +948,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     ///     context,
     ///     &loader,
     ///     Options::default(),
-    ///     warning::PrintWith
+    ///     warning::TracingWith
     ///   )
     ///   .await
     ///   .expect("compaction failed");
@@ -971,7 +971,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// Compact the document relative to `context` with the given `vocabulary`
     /// and `loader`, using the given `options`.
     ///
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is a [`jstrict::Value`].
     ///
     /// # Example
@@ -1021,14 +1021,14 @@ pub trait JsonLdProcessor<Iri>: Sized {
         L: Loader,
         N::BlankId: 'a + Clone + Eq + Hash,
     {
-        self.compact_full(vocabulary, context, loader, options, ()).await
+        self.compact_full(vocabulary, context, loader, options, warning::TracingWith).await
     }
 
     /// Compact the document relative to `context` with the given `vocabulary`
     /// and `loader`.
     ///
     /// Default options are used.
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is a [`jstrict::Value`].
     ///
     /// # Example
@@ -1077,7 +1077,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// Compact the document relative to `context` with the given `loader`,
     /// using the given `options`.
     ///
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is a [`jstrict::Value`].
     ///
     /// # Example
@@ -1121,7 +1121,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// Compact the document relative to `context` with the given `loader`.
     ///
     /// Default options are used.
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is a [`jstrict::Value`].
     ///
     /// # Example
@@ -1206,7 +1206,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     ///     None,
     ///     &loader,
     ///     Options::default(),
-    ///     warning::PrintWith
+    ///     warning::TracingWith
     ///   )
     ///   .await
     ///   .expect("flattening failed");
@@ -1236,7 +1236,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// (with their metadata). The most common generator is
     /// [`rdfx::generator::Blank`] that creates blank node identifiers.
     ///
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is a
     /// [`FlattenedDocument`](crate::FlattenedDocument), which is a list of
     /// indexed nodes.
@@ -1288,7 +1288,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
         L: Loader,
         N::BlankId: 'a + Clone + Eq + Hash,
     {
-        self.flatten_full(vocabulary, generator, None, loader, options, ()).await
+        self.flatten_full(vocabulary, generator, None, loader, options, warning::TracingWith).await
     }
 
     /// Flatten the document with the given `vocabulary`, `generator`
@@ -1301,7 +1301,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// [`rdfx::generator::Blank`] that creates blank node identifiers.
     ///
     /// Default options are used.
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is a
     /// [`FlattenedDocument`](crate::FlattenedDocument), which is a list of
     /// indexed nodes.
@@ -1363,7 +1363,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// (with their metadata). The most common generator is
     /// [`rdfx::generator::Blank`] that creates blank node identifiers.
     ///
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is a
     /// [`FlattenedDocument`](crate::FlattenedDocument), which is a list of
     /// indexed nodes.
@@ -1419,7 +1419,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     /// [`rdfx::generator::Blank`] that creates blank node identifiers.
     ///
     /// Default options are used.
-    /// Warnings are ignored.
+    /// Warnings are reported as `tracing` events.
     /// On success, the result is a
     /// [`FlattenedDocument`](crate::FlattenedDocument), which is a list of
     /// indexed nodes.
@@ -1506,7 +1506,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
     ///     &mut generator,
     ///     &loader,
     ///     Options::default(),
-    ///     warning::PrintWith
+    ///     warning::TracingWith
     ///   )
     ///   .await
     ///   .expect("flattening failed");
@@ -1603,7 +1603,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
         N::BlankId: Clone + Eq + Hash,
         G: LocalGenerator,
     {
-        self.to_rdf_full(vocabulary, generator, loader, options, ()).await
+        self.to_rdf_full(vocabulary, generator, loader, options, warning::TracingWith).await
     }
 
     /// Serializes the document into an RDF dataset with a custom vocabulary.
@@ -1669,7 +1669,7 @@ pub trait JsonLdProcessor<Iri>: Sized {
         N::BlankId: Clone + Eq + Hash,
         G: LocalGenerator,
     {
-        self.to_rdf_full(vocabulary, generator, loader, Options::default(), ()).await
+        self.to_rdf_full(vocabulary, generator, loader, Options::default(), warning::TracingWith).await
     }
 
     /// Serializes the document into an RDF dataset using the given `options`.

@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unreachable)]
-use std::{env, hint::black_box, process::ExitCode, time::Instant};
+use std::{env, hint::black_box, io::IsTerminal, process::ExitCode, time::Instant};
 
 use jsonld::{JsonLdProcessor, NoLoader, compaction::Compact};
 use tokio::runtime::Builder;
@@ -30,8 +30,7 @@ fn parse_mode(s: &str) -> Result<Mode, String> {
 }
 
 fn usage() {
-    eprintln!("usage: profile <expand|compact|both> <scenario|all> [iters]");
-    eprintln!("       iters defaults to {DEFAULT_ITERS}");
+    tracing::error!("usage: profile <expand|compact|both> <scenario|all> [iters], iters defaulting to {DEFAULT_ITERS}");
 }
 
 fn select_scenarios(name: &str) -> Result<Vec<Scenario>, String> {
@@ -98,6 +97,15 @@ async fn run_compact(p: &Prepared, iters: usize) {
 }
 
 fn main() -> ExitCode {
+    // Errors go to standard error through `tracing`; the timings go to
+    // standard output.
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::stderr().is_terminal())
+        .with_target(false)
+        .without_time()
+        .init();
+
     let args: Vec<String> = env::args().collect();
     if args.len() < 3 || args.len() > 4 {
         usage();
@@ -106,7 +114,7 @@ fn main() -> ExitCode {
     let mode = match parse_mode(&args[1]) {
         Ok(m) => m,
         Err(e) => {
-            eprintln!("{e}");
+            tracing::error!("{e}");
             usage();
             return ExitCode::from(2);
         }
@@ -114,7 +122,7 @@ fn main() -> ExitCode {
     let scenarios = match select_scenarios(&args[2]) {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("{e}");
+            tracing::error!("{e}");
             return ExitCode::from(2);
         }
     };
@@ -123,7 +131,7 @@ fn main() -> ExitCode {
             if let Ok(n) = s.parse() {
                 n
             } else {
-                eprintln!("iters must be a positive integer");
+                tracing::error!("iters must be a positive integer");
                 return ExitCode::from(2);
             }
         }
@@ -135,7 +143,7 @@ fn main() -> ExitCode {
     let runtime = match Builder::new_current_thread().build() {
         Ok(runtime) => runtime,
         Err(e) => {
-            eprintln!("could not start the async runtime: {e}");
+            tracing::error!("could not start the async runtime: {e}");
             return ExitCode::FAILURE;
         }
     };

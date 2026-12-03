@@ -84,13 +84,11 @@ impl flatten::Test {
 
     async fn async_run(self) {
         if !self.options.normative.unwrap_or(true) {
-            log::warn!("ignoring test `{}` (non normative)", self.name);
+            tracing::warn!("ignoring test `{}` (non normative)", self.name);
             return;
         }
 
-        for comment in self.comments {
-            println!("{comment}");
-        }
+        let comments = self.comments.join("\n");
 
         let mut vocabulary: IndexVocabulary = IndexVocabulary::new();
         let mut loader = jsonld::FsLoader::default();
@@ -131,13 +129,12 @@ impl flatten::Test {
                 let expand_options: jsonld::Options<IriIndex> = jsonld::Options::default();
                 let success = flattened.compare_full(&expect, &mut vocabulary, &loader, expand_options, ()).await.unwrap();
 
-                if !success {
-                    eprintln!("test failed");
-                    eprintln!("output=\n{}", flattened.with(&vocabulary).document().pretty_print());
-                    eprintln!("expected=\n{}", expect.document().with(&vocabulary).pretty_print());
-
-                    assert!(success);
-                }
+                assert!(
+                    success,
+                    "test failed\n{comments}\noutput=\n{}\nexpected=\n{}",
+                    flattened.with(&vocabulary).document().pretty_print(),
+                    expect.document().with(&vocabulary).pretty_print()
+                );
             }
             flatten::Description::Negative { expected_error_code } => {
                 if let Ok(json_ld) = loader.dereference(&mut vocabulary, input).await {
@@ -145,8 +142,10 @@ impl flatten::Test {
                     let result = json_ld.flatten_full(&mut vocabulary, &mut generator, context, &loader, options, ()).await;
 
                     if let Ok(expanded) = result {
-                        eprintln!("output=\n{}", expanded.with(&vocabulary).pretty_print());
-                        panic!("expansion succeeded when it should have failed with `{expected_error_code}`")
+                        panic!(
+                            "expansion succeeded when it should have failed with `{expected_error_code}`\n{comments}\noutput=\n{}",
+                            expanded.with(&vocabulary).pretty_print()
+                        )
                     }
                 } else {
                     // ...

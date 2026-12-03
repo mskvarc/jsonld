@@ -20,5 +20,5 @@ fn main() {
     };
 
     let json = serialize(&value).expect("serialization failed");
-    eprintln!("{}", json.with(&()).pretty_print());
+    println!("{}", json.with(&()).pretty_print());
 }

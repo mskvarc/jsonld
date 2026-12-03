@@ -162,8 +162,8 @@ pub trait Expand<Iri> {
     ///
     /// The algorithm starts from an empty context whose base URL is
     /// [`Expand::default_base_url`], runs with the default [`Options`] and
-    /// discards warnings. The given `loader` fetches the remote documents
-    /// (contexts, mostly) the input refers to.
+    /// reports warnings as `tracing` events. The given `loader` fetches the
+    /// remote documents (contexts, mostly) the input refers to.
     async fn expand_with<'a, N, L>(&'a self, vocabulary: &'a mut N, loader: &'a L) -> ExpansionResult<Iri, N::BlankId, L::Error>
     where
         N: VocabularyMut<Iri = Iri>,
@@ -177,7 +177,7 @@ pub trait Expand<Iri> {
             self.default_base_url(),
             loader,
             Options::default(),
-            (),
+            jsonld_core::warning::TracingWith,
         )
         .await
     }
@@ -187,9 +187,9 @@ pub trait Expand<Iri> {
     ///
     /// Otherwise behaves like [`Expand::expand_with`]: the algorithm starts
     /// from an empty context whose base URL is [`Expand::default_base_url`],
-    /// runs with the default [`Options`] and discards warnings. The given
-    /// `loader` fetches the remote documents (contexts, mostly) the input
-    /// refers to.
+    /// runs with the default [`Options`] and reports warnings as `tracing`
+    /// events. The given `loader` fetches the remote documents (contexts,
+    /// mostly) the input refers to.
     async fn expand<'a, L>(&'a self, loader: &'a L) -> ExpansionResult<Iri, BlankIdBuf, L::Error>
     where
         (): VocabularyMut<Iri = Iri>,

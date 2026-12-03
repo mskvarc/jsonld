@@ -69,7 +69,7 @@ pub trait Compact<I, B> {
     /// [`Options`][crate::Options], using `vocabulary` to resolve IRI and blank
     /// node identifiers.
     ///
-    /// Warnings are printed to standard error.
+    /// Warnings are reported as `tracing` events.
     async fn compact_with<'a, N, L>(
         &'a self,
         vocabulary: &'a mut N,
@@ -82,14 +82,15 @@ pub trait Compact<I, B> {
         B: Clone + Hash + Eq,
         L: Loader,
     {
-        self.compact_full(vocabulary, context, loader, crate::Options::default(), warning::Print).await
+        self.compact_full(vocabulary, context, loader, crate::Options::default(), warning::Tracing)
+            .await
     }
 
     /// Compacts this document with the default [`Options`][crate::Options], for
     /// documents that store IRIs and blank node identifiers inline instead of
     /// indexing them through a vocabulary.
     ///
-    /// Warnings are printed to standard error.
+    /// Warnings are reported as `tracing` events.
     async fn compact<'a, L>(&'a self, context: jsonld_context_processing::ProcessedRef<'a, 'a, I, B>, loader: &'a L) -> CompactDocumentResult<L::Error>
     where
         (): rdfx::vocabulary::VocabularyMut<Iri = I, BlankId = B>,

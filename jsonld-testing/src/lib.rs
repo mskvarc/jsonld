@@ -495,31 +495,29 @@ async fn generate_test_suite(vocabulary: &mut IndexVocabulary, loader: FsLoader,
             && let IndexTerm::Iri(ty) = object
             && let Some(type_id) = spec.type_map.get(ty)
         {
-            match spec.ignore.get(id) {
-                Some(link) => {
-                    // Plain text: this prints during macro expansion, where
-                    // stdout is routinely captured into non-tty build logs
-                    // that would render color codes as garbage.
-                    println!("    Ignoring test `{}` (see {})", vocabulary.iri(id).unwrap(), link);
-                }
-                None => {
-                    tests.insert(*id, type_id);
-                }
-            }
+            // An ignored test is still generated, marked `#[ignore]` with its
+            // reason, so that the test harness reports it and `--ignored`
+            // runs it.
+            tests.insert(*id, (type_id, spec.ignore.get(id)));
         }
     }
 
     let id = &spec.id;
     let mut tokens = TokenStream::new();
-    for (test, type_id) in tests {
+    for (test, (type_id, ignore)) in tests {
         let ty = spec.types.get(type_id).unwrap();
         let cons = ty.generate(vocabulary, &spec, &dataset, IndexTerm::iri(test), quote! { #id :: #type_id })?;
 
         let func_name = func_name(&spec.prefix, vocabulary.iri(&test).unwrap().fragment().unwrap());
         let func_id = quote::format_ident!("{}", func_name);
+        let ignore = ignore.map(|link| {
+            let reason = format!("see {link}");
+            quote! { #[ignore = #reason] }
+        });
 
         tokens.extend(quote! {
             #[test]
+            #ignore
             fn #func_id() {
                 #cons.run()
             }
