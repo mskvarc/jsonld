@@ -105,7 +105,9 @@ impl IntoJson for context::definition::Type {
     fn into_json(self) -> jstrict::Value {
         let mut object = jstrict::Object::new();
 
-        object.insert("@container".into(), self.container.into_json());
+        if let Some(container) = self.container {
+            object.insert("@container".into(), container.into_json());
+        }
 
         if let Some(protected) = self.protected {
             object.insert("@protected".into(), protected.into_json());

@@ -6,6 +6,7 @@ use rdfx::vocabulary::VocabularyMut;
 
 /// Error raised while expanding a value object, a map with an `@value` entry.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum InvalidValue {
     /// The `@language` entry of the value object is not a string.
     #[error("Invalid language tagged string")]

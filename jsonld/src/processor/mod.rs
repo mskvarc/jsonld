@@ -6,11 +6,11 @@ use crate::{
     compaction::{self, Compact},
     context_processing::{self, Process},
     expansion,
-    flattening::ConflictingIndexes,
+    flattening::NodeMapError,
     syntax::ErrorCode,
 };
 use iri_rs::IriBuf;
-use jsonld_core::{ContextLoadError, Document, LoadError, RdfQuads, RemoteContextReference, rdf::RdfDirection, warning};
+use jsonld_core::{Document, LoadError, RdfQuads, RemoteContextReference, rdf::RdfDirection, warning};
 use rdfx::{
     BlankIdBuf,
     LocalGenerator,
@@ -152,23 +152,28 @@ impl<I> Default for Options<I> {
 }
 
 /// Error that can be raised by the [`JsonLdProcessor::expand`] function.
+///
+/// Each failure has a single representation: loading the input document is
+/// [`Self::Loading`], and a context the processor applies before expanding,
+/// the `expandContext` option or the one a `Link` header names, fails as
+/// [`Self::ContextProcessing`] whether it could not be loaded or not
+/// processed, as a remote `@context` of the document itself does inside
+/// [`Self::Expansion`].
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ExpandError<E = std::convert::Infallible> {
     /// Document expansion failed.
-    #[error("Expansion failed: {0}")]
+    #[error(transparent)]
     Expansion(expansion::Error<E>),
 
-    /// Context processing failed.
-    #[error("Context processing failed: {0}")]
+    /// Loading or processing the `expandContext` option, or the context a
+    /// `Link` header of the document names, failed.
+    #[error(transparent)]
     ContextProcessing(context_processing::Error<E>),
 
-    /// Remote document loading failed with the given precise error.
+    /// Loading the input document failed.
     #[error(transparent)]
     Loading(#[from] LoadError<E>),
-
-    #[error(transparent)]
-    /// A context referenced by the document could not be loaded.
-    ContextLoading(ContextLoadError<E>),
 }
 
 impl<E> ExpandError<E> {
@@ -177,8 +182,7 @@ impl<E> ExpandError<E> {
         match self {
             Self::Expansion(e) => e.code(),
             Self::ContextProcessing(e) => e.code(),
-            Self::Loading(_) => ErrorCode::LoadingDocumentFailed,
-            Self::ContextLoading(_) => ErrorCode::LoadingRemoteContextFailed,
+            Self::Loading(e) => e.code(),
         }
     }
 }
@@ -195,12 +199,6 @@ impl<E> From<context_processing::Error<E>> for ExpandError<E> {
     }
 }
 
-impl<E> From<ContextLoadError<E>> for ExpandError<E> {
-    fn from(e: ContextLoadError<E>) -> Self {
-        Self::ContextLoading(e)
-    }
-}
-
 /// Result returned by the [`JsonLdProcessor::expand`] function.
 pub type ExpandResult<I, B, E> = Result<ExpandedDocument<I, B>, ExpandError<E>>;
 
@@ -208,27 +206,25 @@ pub type ExpandResult<I, B, E> = Result<ExpandedDocument<I, B>, ExpandError<E>>;
 pub type IntoDocumentResult<I, B, E> = Result<Document<I, B>, ExpandError<E>>;
 
 /// Error that can be raised by the [`JsonLdProcessor::compact`] function.
+///
+/// Compaction expands its input first, as the specification's `compact()`
+/// does, so loading the input document fails as [`Self::Expand`]. The context
+/// to compact with fails as [`Self::ContextProcessing`] whether it could not
+/// be loaded or not processed.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum CompactError<E = std::convert::Infallible> {
-    /// Document expansion failed.
-    #[error("Expansion failed: {0}")]
+    /// Loading or expanding the input document failed.
+    #[error(transparent)]
     Expand(ExpandError<E>),
 
-    /// Context processing failed.
-    #[error("Context processing failed: {0}")]
+    /// Loading or processing the context to compact with failed.
+    #[error(transparent)]
     ContextProcessing(context_processing::Error<E>),
 
     /// Document compaction failed.
-    #[error("Compaction failed: {0}")]
+    #[error(transparent)]
     Compaction(compaction::Error<E>),
-
-    /// Remote document loading failed.
-    #[error(transparent)]
-    Loading(#[from] LoadError<E>),
-
-    #[error(transparent)]
-    /// A context referenced by the document could not be loaded.
-    ContextLoading(ContextLoadError<E>),
 }
 
 impl<E> CompactError<E> {
@@ -238,8 +234,6 @@ impl<E> CompactError<E> {
             Self::Expand(e) => e.code(),
             Self::ContextProcessing(e) => e.code(),
             Self::Compaction(e) => e.code(),
-            Self::Loading(_) => ErrorCode::LoadingDocumentFailed,
-            Self::ContextLoading(_) => ErrorCode::LoadingRemoteContextFailed,
         }
     }
 }
@@ -262,41 +256,31 @@ impl<E> From<compaction::Error<E>> for CompactError<E> {
     }
 }
 
-impl<E> From<ContextLoadError<E>> for CompactError<E> {
-    fn from(e: ContextLoadError<E>) -> Self {
-        Self::ContextLoading(e)
-    }
-}
-
 /// Result of the [`JsonLdProcessor::compact`] function.
 pub type CompactResult<E> = Result<jstrict::Value, CompactError<E>>;
 
 /// Error that can be raised by the [`JsonLdProcessor::flatten`] function.
+///
+/// Flattening expands its input first, so loading the input document fails
+/// as [`Self::Expand`].
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum FlattenError<I, B, E = std::convert::Infallible> {
-    #[error("Expansion failed: {0}")]
-    /// Expansion failed: the given value.
+    #[error(transparent)]
+    /// Loading or expanding the input document failed.
     Expand(ExpandError<E>),
 
-    #[error("Compaction failed: {0}")]
-    /// Compaction failed: the given value.
+    #[error(transparent)]
+    /// Compacting the flattened document with the given context failed.
+    ///
+    /// Never a [`CompactError::Expand`]: the flattened document is compacted
+    /// as it is, without being expanded again.
     Compact(CompactError<E>),
 
-    #[error("Conflicting indexes: {0}")]
-    /// Conflicting indexes: the given value.
-    ConflictingIndexes(ConflictingIndexes<I, B>),
-
-    #[error("Generated id failure: {0}")]
-    /// Generated id failure: the given value.
-    GeneratedId(jsonld_core::id::GeneratedIdError),
-
     #[error(transparent)]
-    /// The document itself could not be loaded.
-    Loading(#[from] LoadError<E>),
-
-    #[error(transparent)]
-    /// A context referenced by the document could not be loaded.
-    ContextLoading(ContextLoadError<E>),
+    /// Flattening the expanded document failed: a node was given conflicting
+    /// indexes, or a blank node identifier could not be generated.
+    Flattening(NodeMapError<I, B>),
 }
 
 impl<I, B, E> FlattenError<I, B, E> {
@@ -305,13 +289,7 @@ impl<I, B, E> FlattenError<I, B, E> {
         match self {
             Self::Expand(e) => e.code(),
             Self::Compact(e) => e.code(),
-            Self::ConflictingIndexes(_) => ErrorCode::ConflictingIndexes,
-            // `GeneratedIdError` has no counterpart in the spec's error-code
-            // registry (the spec assumes identifier generation cannot fail).
-            // `ConflictingIndexes` is the closest flattening-stage code.
-            Self::GeneratedId(_) => ErrorCode::ConflictingIndexes,
-            Self::Loading(_) => ErrorCode::LoadingDocumentFailed,
-            Self::ContextLoading(_) => ErrorCode::LoadingRemoteContextFailed,
+            Self::Flattening(e) => e.code(),
         }
     }
 }
@@ -328,18 +306,9 @@ impl<I, B, E> From<CompactError<E>> for FlattenError<I, B, E> {
     }
 }
 
-impl<I, B, E> From<jsonld_core::flattening::NodeMapError<I, B>> for FlattenError<I, B, E> {
-    fn from(e: jsonld_core::flattening::NodeMapError<I, B>) -> Self {
-        match e {
-            jsonld_core::flattening::NodeMapError::Conflicting(c) => Self::ConflictingIndexes(c),
-            jsonld_core::flattening::NodeMapError::GeneratedId(g) => Self::GeneratedId(g),
-        }
-    }
-}
-
-impl<I, B, E> From<ContextLoadError<E>> for FlattenError<I, B, E> {
-    fn from(e: ContextLoadError<E>) -> Self {
-        Self::ContextLoading(e)
+impl<I, B, E> From<NodeMapError<I, B>> for FlattenError<I, B, E> {
+    fn from(e: NodeMapError<I, B>) -> Self {
+        Self::Flattening(e)
     }
 }
 
@@ -348,9 +317,10 @@ pub type FlattenResult<I, B, E> = Result<jstrict::Value, FlattenError<I, B, E>>;
 
 /// Error that can be raised by the [`JsonLdProcessor::to_rdf`] function.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ToRdfError<E = std::convert::Infallible> {
-    /// Document expansion failed.
-    #[error("Expansion failed: {0}")]
+    /// Loading or expanding the input document failed.
+    #[error(transparent)]
     Expand(ExpandError<E>),
 }
 
@@ -376,23 +346,86 @@ pub type ToRdfResult<V, G, E> = Result<ToRdf<V, G>, ToRdfError<E>>;
 pub type CompareResult<E> = Result<bool, ExpandError<E>>;
 
 /// Umbrella error covering every JSON-LD processing failure.
+///
+/// It converts from the error of each [`JsonLdProcessor`] operation, and
+/// names what failed rather than which operation it failed in: an expansion
+/// failure is [`Self::Expansion`] whether it stopped an expansion, a
+/// compaction, a flattening or an RDF serialization.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum JsonLdError<E = std::convert::Infallible> {
     #[error(transparent)]
-    /// Expansion failed.
-    Expand(#[from] ExpandError<E>),
+    /// Loading the input document failed.
+    Loading(LoadError<E>),
 
     #[error(transparent)]
-    /// Compaction failed.
-    Compact(#[from] CompactError<E>),
+    /// Loading or processing a context given to the processor failed: the
+    /// `expandContext` option, the context a `Link` header names, or the
+    /// context to compact with.
+    ContextProcessing(context_processing::Error<E>),
 
     #[error(transparent)]
-    /// Flattening failed.
-    Flatten(#[from] FlattenError<iri_rs::IriBuf, rdfx::BlankIdBuf, E>),
+    /// Document expansion failed.
+    Expansion(expansion::Error<E>),
 
     #[error(transparent)]
-    /// RDF serialization failed.
-    ToRdf(#[from] ToRdfError<E>),
+    /// Document compaction failed.
+    Compaction(compaction::Error<E>),
+
+    #[error(transparent)]
+    /// Flattening the expanded document failed.
+    Flattening(NodeMapError<IriBuf, BlankIdBuf>),
+}
+
+impl<E> JsonLdError<E> {
+    /// Returns the code of this error.
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Loading(e) => e.code(),
+            Self::ContextProcessing(e) => e.code(),
+            Self::Expansion(e) => e.code(),
+            Self::Compaction(e) => e.code(),
+            Self::Flattening(e) => e.code(),
+        }
+    }
+}
+
+impl<E> From<ExpandError<E>> for JsonLdError<E> {
+    fn from(e: ExpandError<E>) -> Self {
+        match e {
+            ExpandError::Expansion(e) => Self::Expansion(e),
+            ExpandError::ContextProcessing(e) => Self::ContextProcessing(e),
+            ExpandError::Loading(e) => Self::Loading(e),
+        }
+    }
+}
+
+impl<E> From<CompactError<E>> for JsonLdError<E> {
+    fn from(e: CompactError<E>) -> Self {
+        match e {
+            CompactError::Expand(e) => e.into(),
+            CompactError::ContextProcessing(e) => Self::ContextProcessing(e),
+            CompactError::Compaction(e) => Self::Compaction(e),
+        }
+    }
+}
+
+impl<E> From<FlattenError<IriBuf, BlankIdBuf, E>> for JsonLdError<E> {
+    fn from(e: FlattenError<IriBuf, BlankIdBuf, E>) -> Self {
+        match e {
+            FlattenError::Expand(e) => e.into(),
+            FlattenError::Compact(e) => e.into(),
+            FlattenError::Flattening(e) => Self::Flattening(e),
+        }
+    }
+}
+
+impl<E> From<ToRdfError<E>> for JsonLdError<E> {
+    fn from(e: ToRdfError<E>) -> Self {
+        match e {
+            ToRdfError::Expand(e) => e.into(),
+        }
+    }
 }
 
 /// Application Programming Interface.
@@ -1924,7 +1957,7 @@ where
     let context = context
         .load_context_with(vocabulary, loader)
         .await
-        .map_err(CompactError::ContextLoading)?
+        .map_err(|error| CompactError::ContextProcessing(error.into()))?
         .into_document();
 
     let mut active_context = context
@@ -1956,12 +1989,72 @@ where
 
 #[cfg(test)]
 mod tests {
-    use jsonld_core::{NoLoader, RemoteDocument};
+    #![allow(clippy::unwrap_used)]
+    use jsonld_core::{NoLoader, RemoteDocument, RemoteDocumentReference};
     use jstrict::Value;
     use rdfx::generator;
     use std::future::Future;
 
-    use crate::JsonLdProcessor;
+    use super::{CompactError, ExpandError, FlattenError, JsonLdError, Options, ToRdfError};
+    use crate::{IriBuf, JsonLdProcessor, context_processing, syntax::ErrorCode};
+
+    /// A URL `NoLoader` refuses, as it refuses every one.
+    fn unreachable_url() -> IriBuf {
+        IriBuf::new("https://example.com/unreachable.jsonld".to_owned()).unwrap()
+    }
+
+    /// An input document that cannot be loaded fails each operation as the
+    /// expansion that loads it, and the umbrella error holds every one of
+    /// those failures as the same [`JsonLdError::Loading`].
+    #[tokio::test]
+    async fn an_input_that_cannot_be_loaded_fails_as_its_expansion() {
+        let input = RemoteDocumentReference::iri(unreachable_url());
+        let context = RemoteDocumentReference::iri(unreachable_url());
+
+        let expanded = input.expand(&NoLoader).await.unwrap_err();
+        assert!(matches!(expanded, ExpandError::Loading(_)));
+        let compacted = input.compact(context, &NoLoader).await.unwrap_err();
+        assert!(matches!(compacted, CompactError::Expand(ExpandError::Loading(_))));
+        let flattened = input.flatten(&mut generator::Blank::new(), &NoLoader).await.unwrap_err();
+        assert!(matches!(flattened, FlattenError::Expand(ExpandError::Loading(_))));
+        let rdf = input.to_rdf(generator::Blank::new(), &NoLoader).await.err().unwrap();
+        assert!(matches!(rdf, ToRdfError::Expand(ExpandError::Loading(_))));
+
+        let errors = [
+            JsonLdError::from(expanded),
+            JsonLdError::from(compacted),
+            JsonLdError::from(flattened),
+            JsonLdError::from(rdf),
+        ];
+        for error in errors {
+            assert!(matches!(error, JsonLdError::Loading(_)));
+            assert_eq!(error.code(), ErrorCode::LoadingDocumentFailed);
+        }
+    }
+
+    /// A context given to the processor that cannot be loaded fails its
+    /// processing, as a remote `@context` of the document does, under the
+    /// code of a remote context: the `expandContext` option, and the context
+    /// to compact with.
+    #[tokio::test]
+    async fn a_given_context_that_cannot_be_loaded_fails_its_processing() {
+        let document = RemoteDocument::new(None, None, Value::Object(jstrict::Object::default()));
+
+        let options = Options::default().with_expand_context(RemoteDocumentReference::iri(unreachable_url()));
+        let error = document.expand_using(&NoLoader, options).await.unwrap_err();
+        assert!(matches!(
+            error,
+            ExpandError::ContextProcessing(context_processing::Error::ContextLoadingFailed(_))
+        ));
+        assert_eq!(error.code(), ErrorCode::LoadingRemoteContextFailed);
+
+        let error = document.compact(RemoteDocumentReference::iri(unreachable_url()), &NoLoader).await.unwrap_err();
+        assert!(matches!(
+            error,
+            CompactError::ContextProcessing(context_processing::Error::ContextLoadingFailed(_))
+        ));
+        assert_eq!(error.code(), ErrorCode::LoadingRemoteContextFailed);
+    }
 
     async fn assert_send<F: Future + Send>(f: F) -> F::Output {
         f.await

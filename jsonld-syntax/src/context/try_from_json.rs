@@ -15,8 +15,9 @@ use iri_rs::IriRefBuf;
 /// An error raised by the value of an entry of a context definition or of an
 /// expanded term definition is located in that entry by [`Self::Entry`], so
 /// the error names the term or keyword whose value is invalid.
+#[non_exhaustive]
 pub enum InvalidContext {
-    #[error("Invalid entry `{key}`: {error}")]
+    #[error("Invalid entry `{key}`")]
     /// An entry of a context definition or of an expanded term definition is
     /// invalid. Holds the entry's key, a term or a keyword, and the error its
     /// value raised, itself located when the value is a term definition or a
@@ -25,6 +26,7 @@ pub enum InvalidContext {
         /// The key of the invalid entry.
         key: KeyOrKeyword,
         /// Why the entry is invalid.
+        #[source]
         error: Box<InvalidContext>,
     },
 
@@ -33,9 +35,9 @@ pub enum InvalidContext {
     /// the rejected string.
     InvalidIriRef(String),
 
-    #[error("Unexpected {0}")]
+    #[error("{}", crate::Unexpected(*.0, .1))]
     /// A value had the wrong JSON kind. Holds the kind that was found and the
-    /// kinds that would have been accepted.
+    /// kinds that would have been accepted, which the message both names.
     Unexpected(jstrict::Kind, &'static [jstrict::Kind]),
 
     #[error("Invalid `@direction`")]
@@ -83,19 +85,27 @@ fn nested_context_try_from_json(value: &jstrict::Value, depth: usize) -> Result<
 }
 
 impl InvalidContext {
-    /// Returns the JSON-LD error code this error reports as: the code of its
-    /// [`Self::cause`].
+    /// Returns the JSON-LD error code this error reports as, taking this error
+    /// as raised by a whole context, such as the value of an `@context` entry.
+    ///
+    /// The [context processing][1] and [create term definition][2] algorithms
+    /// name an error after what the invalid value was meant to be, not after
+    /// what is wrong with it: a boolean is an `invalid base IRI` as the value
+    /// of `@base`, and an `invalid IRI mapping` as the `@id` of a term
+    /// definition. So the code is read from the [`Self::Entry`] chain locating
+    /// the [`Self::cause`]: from the entry of the context definition, and for
+    /// a term from the entry of its definition. A duplicate key and
+    /// a context nested too deeply keep their own code wherever they are, as
+    /// the specification has no rule for either.
+    ///
+    /// [1]: https://www.w3.org/TR/json-ld11-api/#context-processing-algorithm
+    /// [2]: https://www.w3.org/TR/json-ld11-api/#create-term-definition
     #[must_use]
     pub fn code(&self) -> ErrorCode {
-        match self {
-            Self::Entry { .. } => self.cause().code(),
-            Self::InvalidIriRef(_) => ErrorCode::InvalidIriMapping,
-            Self::Unexpected(_, _) => ErrorCode::InvalidContextEntry,
-            Self::InvalidDirection => ErrorCode::InvalidBaseDirection,
+        match self.cause() {
             Self::DuplicateKey => ErrorCode::DuplicateKey,
-            Self::InvalidTermDefinition => ErrorCode::InvalidTermDefinition,
-            Self::InvalidNestValue(_) => ErrorCode::InvalidNestValue,
             Self::TooDeep => ErrorCode::ContextOverflow,
+            _ => context_code(self),
         }
     }
 
@@ -116,6 +126,80 @@ impl InvalidContext {
             key: KeyOrKeywordRef::from(key).to_owned(),
             error: Box::new(self),
         }
+    }
+}
+
+/// The code of `error`, raised by a context: a whole `@context` value, or an
+/// item of one given as an array.
+///
+/// A context that is neither null, a string nor a map is an `invalid local
+/// context` (context processing step 5.3), and a string that is no IRI
+/// reference cannot be resolved into the URL of a remote context, which step
+/// 5.2.1 reports as `loading document failed`.
+fn context_code(error: &InvalidContext) -> ErrorCode {
+    match error {
+        InvalidContext::Entry { key, error } => definition_entry_code(key, error),
+        InvalidContext::Unexpected(_, _) => ErrorCode::InvalidLocalContext,
+        InvalidContext::InvalidIriRef(_) => ErrorCode::LoadingDocumentFailed,
+        // Converting a context raises no other cause outside an entry; each is
+        // named by its kind alone, so that the error still reports a code.
+        InvalidContext::InvalidDirection => ErrorCode::InvalidBaseDirection,
+        InvalidContext::InvalidTermDefinition => ErrorCode::InvalidTermDefinition,
+        InvalidContext::InvalidNestValue(_) => ErrorCode::InvalidNestValue,
+        InvalidContext::DuplicateKey => ErrorCode::DuplicateKey,
+        InvalidContext::TooDeep => ErrorCode::ContextOverflow,
+    }
+}
+
+/// The code of `error`, raised by the value of the entry `key` of a context
+/// definition.
+///
+/// The context processing algorithm checks each keyword entry with an error
+/// code of its own (steps 5.5 to 5.11). Any other key is defined as a term
+/// (step 5.13), and Create Term Definition refuses a keyword as a term with
+/// `keyword redefinition` (steps 4 and 5), whatever its value: `@type` is the
+/// one keyword a context may define, and only with a map of `@container: @set`
+/// and `@protected`, so an invalid one is a redefinition too.
+fn definition_entry_code(key: &KeyOrKeyword, error: &InvalidContext) -> ErrorCode {
+    match key {
+        KeyOrKeyword::Keyword(Keyword::Version) => ErrorCode::InvalidVersionValue,
+        KeyOrKeyword::Keyword(Keyword::Import) => ErrorCode::InvalidImportValue,
+        KeyOrKeyword::Keyword(Keyword::Base) => ErrorCode::InvalidBaseIri,
+        KeyOrKeyword::Keyword(Keyword::Vocab) => ErrorCode::InvalidVocabMapping,
+        KeyOrKeyword::Keyword(Keyword::Language) => ErrorCode::InvalidDefaultLanguage,
+        KeyOrKeyword::Keyword(Keyword::Direction) => ErrorCode::InvalidBaseDirection,
+        KeyOrKeyword::Keyword(Keyword::Propagate) => ErrorCode::InvalidPropagateValue,
+        // The algorithm only passes the value on to Create Term Definition,
+        // which names a non-boolean `@protected` this way (step 11).
+        KeyOrKeyword::Keyword(Keyword::Protected) => ErrorCode::InvalidProtectedValue,
+        KeyOrKeyword::Keyword(_) => ErrorCode::KeywordRedefinition,
+        KeyOrKeyword::Key(_) => term_definition_code(error),
+    }
+}
+
+/// The code of `error`, raised by a term definition.
+///
+/// A term definition that is neither null, a string nor a map is an `invalid
+/// term definition` (Create Term Definition step 9). An invalid entry of an
+/// expanded term definition is reported under the code of the step reading
+/// it; `@index`, a stray `@propagate` and any key the step list does not name
+/// are `invalid term definition` (steps 20 and 26). Processing a scoped context
+/// reports any error in it as `invalid scoped context` (step 21.3).
+fn term_definition_code(error: &InvalidContext) -> ErrorCode {
+    match error {
+        InvalidContext::Entry { key, .. } => match key {
+            KeyOrKeyword::Keyword(Keyword::Protected) => ErrorCode::InvalidProtectedValue,
+            KeyOrKeyword::Keyword(Keyword::Type) => ErrorCode::InvalidTypeMapping,
+            KeyOrKeyword::Keyword(Keyword::Reverse | Keyword::Id) => ErrorCode::InvalidIriMapping,
+            KeyOrKeyword::Keyword(Keyword::Container) => ErrorCode::InvalidContainerMapping,
+            KeyOrKeyword::Keyword(Keyword::Context) => ErrorCode::InvalidScopedContext,
+            KeyOrKeyword::Keyword(Keyword::Language) => ErrorCode::InvalidLanguageMapping,
+            KeyOrKeyword::Keyword(Keyword::Direction) => ErrorCode::InvalidBaseDirection,
+            KeyOrKeyword::Keyword(Keyword::Nest) => ErrorCode::InvalidNestValue,
+            KeyOrKeyword::Keyword(Keyword::Prefix) => ErrorCode::InvalidPrefixValue,
+            _ => ErrorCode::InvalidTermDefinition,
+        },
+        _ => ErrorCode::InvalidTermDefinition,
     }
 }
 
@@ -238,10 +322,13 @@ impl TryFromJson for definition::Type {
                     }
                 }
 
-                match container {
-                    Some(container) => Ok(Self { container, protected }),
-                    None => Err(InvalidContext::InvalidTermDefinition),
+                // A map with neither entry defines nothing: Create Term
+                // Definition step 4 asks for at least one of them.
+                if container.is_none() && protected.is_none() {
+                    return Err(InvalidContext::InvalidTermDefinition);
                 }
+
+                Ok(Self { container, protected })
             }
             unexpected => Err(InvalidContext::Unexpected(unexpected.kind(), &[jstrict::Kind::Object])),
         }
@@ -463,7 +550,80 @@ mod tests {
             error.cause(),
             InvalidContext::Unexpected(jstrict::Kind::Number, [jstrict::Kind::String, jstrict::Kind::Object])
         ));
-        assert_eq!(error.code(), ErrorCode::InvalidContextEntry);
+        assert_eq!(error.code(), ErrorCode::InvalidTermDefinition);
+    }
+
+    /// The code of an error is the one the specification gives to the entry
+    /// that holds the invalid value, not one of the kind of the cause.
+    #[test]
+    fn the_code_is_named_after_the_entry_holding_the_cause() {
+        let cases = [
+            // The context itself (context processing steps 5.2.1 and 5.3).
+            ("true", ErrorCode::InvalidLocalContext),
+            ("[{}, 5]", ErrorCode::InvalidLocalContext),
+            (r#""not an IRI reference""#, ErrorCode::LoadingDocumentFailed),
+            // The keyword entries of a context definition (steps 5.5 to 5.11).
+            (r#"{"@version": 1.0}"#, ErrorCode::InvalidVersionValue),
+            (r#"{"@import": {}}"#, ErrorCode::InvalidImportValue),
+            (r#"{"@base": true}"#, ErrorCode::InvalidBaseIri),
+            (r#"{"@vocab": true}"#, ErrorCode::InvalidVocabMapping),
+            (r#"{"@language": true}"#, ErrorCode::InvalidDefaultLanguage),
+            (r#"{"@direction": "up"}"#, ErrorCode::InvalidBaseDirection),
+            (r#"{"@propagate": "yes"}"#, ErrorCode::InvalidPropagateValue),
+            (r#"{"@protected": "yes"}"#, ErrorCode::InvalidProtectedValue),
+            // A keyword defined as a term (Create Term Definition steps 4 and 5).
+            (r#"{"@type": "@id"}"#, ErrorCode::KeywordRedefinition),
+            (r#"{"@type": {}}"#, ErrorCode::KeywordRedefinition),
+            (r#"{"@context": {"p": "ex:p"}}"#, ErrorCode::KeywordRedefinition),
+            // A term definition and its entries (steps 9 to 26).
+            (r#"{"t": true}"#, ErrorCode::InvalidTermDefinition),
+            (r#"{"t": {"@id": true}}"#, ErrorCode::InvalidIriMapping),
+            (r#"{"t": {"@reverse": true}}"#, ErrorCode::InvalidIriMapping),
+            (r#"{"t": {"@type": ["ex:a"]}}"#, ErrorCode::InvalidTypeMapping),
+            (r#"{"t": {"@container": "@context"}}"#, ErrorCode::InvalidContainerMapping),
+            (r#"{"t": {"@index": true}}"#, ErrorCode::InvalidTermDefinition),
+            (r#"{"t": {"@language": true}}"#, ErrorCode::InvalidLanguageMapping),
+            (r#"{"t": {"@direction": "up"}}"#, ErrorCode::InvalidBaseDirection),
+            (r#"{"t": {"@nest": 5}}"#, ErrorCode::InvalidNestValue),
+            (r#"{"t": {"@prefix": 10}}"#, ErrorCode::InvalidPrefixValue),
+            (r#"{"t": {"@protected": 1}}"#, ErrorCode::InvalidProtectedValue),
+            (r#"{"t": {"@propagate": 1}}"#, ErrorCode::InvalidTermDefinition),
+            (r#"{"t": {"@graph": "ex:g"}}"#, ErrorCode::InvalidTermDefinition),
+            // A scoped context, however deep the cause is in it (step 21.3).
+            (r#"{"t": {"@context": {"u": {"@id": true}}}}"#, ErrorCode::InvalidScopedContext),
+            // A duplicate key keeps its own code wherever it is.
+            (r#"{"t": {"@id": "ex:a", "@id": "ex:b"}}"#, ErrorCode::DuplicateKey),
+            (r#"{"t": {"@context": {"@base": null, "@base": null}}}"#, ErrorCode::DuplicateKey),
+        ];
+
+        for (context, code) in cases {
+            assert_eq!(refusal(context).code(), code, "{context}");
+        }
+    }
+
+    /// A value of the wrong kind is reported with the kind found and the
+    /// kinds expected, under the entry it is the value of, which is the
+    /// error's source.
+    #[test]
+    fn a_value_of_the_wrong_kind_names_the_kinds_expected() {
+        let error = refusal(r#"{"@propagate": "not boolean"}"#);
+        assert_eq!(error.to_string(), "Invalid entry `@propagate`");
+        let cause = std::error::Error::source(&error).unwrap();
+        assert_eq!(cause.to_string(), "unexpected string, expected boolean");
+        assert!(cause.source().is_none());
+
+        let error = refusal(r#"{"speed": 5}"#);
+        assert_eq!(error.cause().to_string(), "unexpected number, expected string or object");
+    }
+
+    /// A context `@type` entry may set `@container` and `@protected`, or
+    /// either alone, as Create Term Definition step 4 allows.
+    #[test]
+    fn a_context_type_entry_may_set_either_entry() {
+        for context in [r#"{"@type": {"@protected": true}}"#, r#"{"@type": {"@container": "@set"}}"#] {
+            let value = jstrict::Value::parse_str(context).unwrap().0;
+            assert!(Context::try_from_json(&value).is_ok(), "{context}");
+        }
     }
 
     /// An invalid entry of an expanded term definition is located in the term

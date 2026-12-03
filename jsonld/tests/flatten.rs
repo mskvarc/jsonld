@@ -137,20 +137,39 @@ impl flatten::Test {
                 );
             }
             flatten::Description::Negative { expected_error_code } => {
-                if let Ok(json_ld) = loader.dereference(&mut vocabulary, input).await {
-                    let mut generator = rdfx::generator::Blank::new_with_prefix("b".to_string()).unwrap();
-                    let result = json_ld.flatten_full(&mut vocabulary, &mut generator, context, &loader, options, ()).await;
+                // The input is passed by URL, so that a test whose input fails
+                // to load checks the code the processor reports for it too.
+                let mut generator = rdfx::generator::Blank::new_with_prefix("b".to_string()).unwrap();
+                let result = RemoteDocumentReference::iri(input)
+                    .flatten_full(&mut vocabulary, &mut generator, context, &loader, options, ())
+                    .await;
 
-                    if let Ok(expanded) = result {
-                        panic!(
-                            "expansion succeeded when it should have failed with `{expected_error_code}`\n{comments}\noutput=\n{}",
-                            expanded.with(&vocabulary).pretty_print()
-                        )
-                    }
-                } else {
-                    // ...
+                match result {
+                    Ok(flattened) => panic!(
+                        "flattening succeeded when it should have failed with `{expected_error_code}`\n{comments}\noutput=\n{}",
+                        flattened.with(&vocabulary).pretty_print()
+                    ),
+                    Err(error) => assert_eq!(
+                        error.code().as_str(),
+                        expected_error_code,
+                        "flattening failed with another code than the expected one\n{comments}\nerror: {}",
+                        error_chain(&error)
+                    ),
                 }
             }
         }
     }
+}
+
+/// `error` followed by each error of its `source()` chain, so a failed
+/// assertion shows every layer of the error that was raised.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        text.push_str(": ");
+        text.push_str(&error.to_string());
+        cause = error.source();
+    }
+    text
 }

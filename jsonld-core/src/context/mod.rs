@@ -82,6 +82,7 @@ impl<T, B> std::ops::Deref for ContextRef<'_, T, B> {
 
 /// Error returned when a context vocabulary is set to an invalid value.
 #[derive(Debug, Clone, Copy, thiserror::Error)]
+#[non_exhaustive]
 pub enum InvalidVocab {
     /// The vocabulary is a JSON-LD keyword.
     #[error("vocabulary cannot be a keyword")]
@@ -96,6 +97,7 @@ pub struct InvalidContextKey;
 /// Error returned by [`Context::into_syntax_definition`] and related
 /// conversions.
 #[derive(Debug, Clone, Copy, thiserror::Error)]
+#[non_exhaustive]
 pub enum InvalidContextError {
     #[error(transparent)]
     /// The `@vocab` entry is invalid.

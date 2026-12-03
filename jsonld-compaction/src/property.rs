@@ -23,6 +23,7 @@ use jsonld_core::{
     Loader,
     Node,
     Object,
+    ProcessingMode,
     Term,
     Value,
     context::Nest,
@@ -81,6 +82,13 @@ where
 
     // If container does not include @list:
     if container.contains(ContainerKind::List) {
+        // JSON-LD 1.0 (compaction step 7.6.4.3): a term whose container
+        // mapping is `@list` holds a single list, so a second list for it
+        // would be a list of lists, which 1.0 cannot express.
+        if options.processing_mode == ProcessingMode::JsonLd1_0 && nest_result.contains_key(item_active_property) {
+            return Err(Error::CompactionToListOfLists);
+        }
+
         // Otherwise, set the value of the item active property entry in nest result to compacted item.
         nest_result.insert(item_active_property.into(), compacted_item);
     } else {
@@ -778,9 +786,9 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use crate::{Compact, Options, test_fixtures::json};
     use jsonld_context_processing::{Process, ProcessedRef};
-    use jsonld_core::{ExpandedDocument, NoLoader, TryFromJson};
+    use jsonld_core::{ExpandedDocument, NoLoader, ProcessingMode, TryFromJson};
     use jsonld_expansion::Expand;
-    use jsonld_syntax::{TryFromJson as _, context::Context as SyntaxContext};
+    use jsonld_syntax::{ErrorCode, TryFromJson as _, context::Context as SyntaxContext};
     use rdfx::{BlankIdBuf, IriBuf, vocabulary::no_vocabulary_mut};
 
     type TestDocument = ExpandedDocument<IriBuf, BlankIdBuf>;
@@ -831,6 +839,33 @@ mod tests {
             _ => document,
         };
         node.get_unique(key).unwrap()
+    }
+
+    /// Under JSON-LD 1.0 a term whose container mapping is `@list` holds one
+    /// list, so compacting a second list under it fails with `compaction to
+    /// list of lists` (1.0 compaction step 7.6.4.3). JSON-LD 1.1 has no such
+    /// error.
+    #[tokio::test]
+    async fn a_second_list_for_a_list_term_is_refused_in_json_ld_1_0() {
+        let context = SyntaxContext::try_from_json(&json(r#"{ "l": { "@id": "http://example.org/l", "@container": "@list" } }"#)).unwrap();
+        let processed = context.process(no_vocabulary_mut(), &NoLoader, None).await.unwrap().into_processed();
+        let lists = r#"[{ "http://example.org/l": [{ "@list": [{ "@value": 1 }] }, { "@list": [{ "@value": 2 }] }] }]"#;
+        let input = TestDocument::try_from_json_in(no_vocabulary_mut(), json(lists)).unwrap();
+
+        let json_ld_1_0 = Options {
+            processing_mode: ProcessingMode::JsonLd1_0,
+            ..Options::default()
+        };
+        let error = input
+            .compact_full(no_vocabulary_mut(), ProcessedRef::new(&context, &processed), &NoLoader, json_ld_1_0, ())
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), ErrorCode::CompactionToListOfLists);
+
+        let compacted = input
+            .compact_full(no_vocabulary_mut(), ProcessedRef::new(&context, &processed), &NoLoader, Options::default(), ())
+            .await;
+        assert!(compacted.is_ok());
     }
 
     /// A JSON literal whose JSON is an array compacts to exactly that JSON,

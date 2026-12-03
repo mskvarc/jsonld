@@ -205,6 +205,24 @@ where
     }
 }
 
+/// The error of dereferencing the target of an `@import` entry.
+///
+/// Step 5.6.6 asks an imported document's `@context` to be a context
+/// definition, and reports any other value as an `invalid remote context`.
+/// The algorithm checks that once the context is converted; a value that does
+/// not even convert into a context, such as a number, is refused here the same
+/// way, rather than as the `invalid local context` the same value would be in
+/// a remote context referenced by URL.
+fn import_error<E>(error: jsonld_core::ContextLoadError<E>) -> Error<E> {
+    match error {
+        jsonld_core::ContextLoadError::ContextExtractionFailed {
+            error: jsonld_core::ExtractContextError::Syntax(invalid),
+            ..
+        } if !matches!(invalid, syntax::context::InvalidContext::Entry { .. }) => Error::InvalidRemoteContext,
+        error => error.into(),
+    }
+}
+
 /// Runs the [context processing algorithm][1], layering `local_context` on top
 /// of `active_context`.
 ///
@@ -408,7 +426,12 @@ where
                         let import = resolve_iri(env.vocabulary, import_value.as_ref(), base_url.as_ref()).ok_or(Error::InvalidImportValue)?;
 
                         // 5.6.4) Dereference import.
-                        let import_context = env.loader.dereference_context(env.vocabulary, &import).await?.into_document();
+                        let import_context = env
+                            .loader
+                            .dereference_context(env.vocabulary, &import)
+                            .await
+                            .map_err(import_error)?
+                            .into_document();
 
                         // If the dereferenced document has no top-level map with an @context
                         // entry, or if the value of @context is not a context definition

@@ -954,6 +954,7 @@ impl<T: Eq + Hash, B: Eq + Hash> TryFromJsonObject<T, B> for Object<T, B> {
 /// This can be raised when trying to directly convert a JSON value into an
 /// expanded JSON-LD object without using the expansion algorithm.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum InvalidExpandedJson {
     /// The value is not a JSON object.
     #[error("invalid object")]

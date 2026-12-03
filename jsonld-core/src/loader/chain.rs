@@ -1,5 +1,6 @@
 use crate::LoadError;
 use iri_rs::{Iri, IriBuf};
+use jsonld_syntax::ErrorCode;
 
 use super::{Loader, RemoteDocument};
 
@@ -35,9 +36,17 @@ where
     async fn load(&self, url: Iri<&str>) -> Result<RemoteDocument<IriBuf>, LoadError<Self::Error>> {
         match self.0.load(url).await {
             Ok(doc) => Ok(doc),
-            Err(LoadError { source: e1, .. }) => match self.1.load(url).await {
+            Err(first) => match self.1.load(url).await {
                 Ok(doc) => Ok(doc),
-                Err(LoadError { target, source: e2 }) => Err(LoadError::new(target, ChainError::Both(e1, e2))),
+                Err(second) => {
+                    // The chain fails as the second loader did, unless only the
+                    // first one named a code more precise than the default.
+                    let code = match second.code() {
+                        ErrorCode::LoadingDocumentFailed => first.code(),
+                        code => code,
+                    };
+                    Err(LoadError::new(second.target, ChainError::Both(first.source, second.source)).with_code(code))
+                }
             },
         }
     }
@@ -48,8 +57,52 @@ where
 /// The second loader is only consulted after the first has failed, so a
 /// chain failure always carries both errors.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ChainError<A, B> {
-    /// Both loaders failed.
-    #[error("both loaders failed: {0}, then {1}")]
-    Both(A, B),
+    /// Both loaders failed: the first with the first error, then the second
+    /// with the second.
+    ///
+    /// An error has a single [`source`](std::error::Error::source), so the
+    /// second failure, the one that ended the chain, is the source, and the
+    /// message names the first one, which would otherwise be lost to a
+    /// reporter walking the source chain.
+    #[error("both loaders failed, the first with: {0}")]
+    Both(A, #[source] B),
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+    use crate::NoLoader;
+    use iri_rs::iri;
+
+    /// A loader that refuses every document with `multiple context link
+    /// headers`, as an HTTP loader does for an ambiguous `Link` header.
+    struct Ambiguous;
+
+    impl Loader for Ambiguous {
+        type Error = crate::loader::none::CannotLoad;
+
+        async fn load(&self, url: Iri<&str>) -> Result<RemoteDocument<IriBuf>, LoadError<Self::Error>> {
+            Err(LoadError::new(url.into(), crate::loader::none::CannotLoad).with_code(ErrorCode::MultipleContextLinkHeaders))
+        }
+    }
+
+    /// A chain that fails reports the code a loader named, whichever loader
+    /// named it, over the default `loading document failed`.
+    #[tokio::test]
+    #[expect(clippy::disallowed_methods, reason = "the test calls the loaders directly, outside of any algorithm")]
+    async fn a_failed_chain_keeps_the_code_a_loader_named() {
+        let url = iri!("https://example.com/document.jsonld");
+
+        let error = ChainLoader::new(NoLoader, Ambiguous).load(url).await.unwrap_err();
+        assert_eq!(error.code(), ErrorCode::MultipleContextLinkHeaders);
+
+        let error = ChainLoader::new(Ambiguous, NoLoader).load(url).await.unwrap_err();
+        assert_eq!(error.code(), ErrorCode::MultipleContextLinkHeaders);
+
+        let error = ChainLoader::new(NoLoader, NoLoader).load(url).await.unwrap_err();
+        assert_eq!(error.code(), ErrorCode::LoadingDocumentFailed);
+    }
 }

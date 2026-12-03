@@ -18,9 +18,8 @@
 //!
 //! [1]: https://www.w3.org/TR/json-ld11-api/#context-processing-algorithm
 use algorithm::{Action, RejectVocab};
-use iri_rs::IriBuf;
 pub use jsonld_core::{Context, ProcessingMode, warning};
-use jsonld_core::{ContextLoadError, ExtractContextError, LoadError, Loader};
+use jsonld_core::{ContextLoadError, LoadError, Loader};
 use jsonld_syntax::{
     ErrorCode,
     context::definition::{KeyOrKeyword, KeyOrKeywordRef},
@@ -97,11 +96,13 @@ impl<N, H> WarningHandler<N> for H where H: jsonld_core::warning::Handler<N, War
 /// the term or keyword whose definition failed.
 ///
 /// [1]: https://www.w3.org/TR/json-ld11-api/#create-term-definition
-#[derive(Debug, thiserror::Error)]
+// `Display` and `Error` are written out rather than derived: the source of a
+// `TermDefinition` is an `Error<E>` itself, and the bound `thiserror` infers
+// for that recursive source cannot be proven, which would leave the type
+// without an `Error` implementation.
+#[derive(Debug)]
+#[non_exhaustive]
 pub enum Error<E = std::convert::Infallible> {
-    // The message names the cause by its code: interpolating the boxed error
-    // would make its `Display` bound recursive.
-    #[error("Invalid definition of `{term}`: {}", .error.code())]
     /// The definition of a term failed. Holds the term, or the keyword a
     /// context tried to define, and the error its definition raised.
     ///
@@ -114,12 +115,10 @@ pub enum Error<E = std::convert::Infallible> {
         error: Box<Error<E>>,
     },
 
-    #[error("Invalid context nullification")]
     /// A `null` context tried to clear an active context that holds protected
     /// term definitions, outside of a scope allowed to override them.
     InvalidContextNullification,
 
-    #[error("Remote document loading failed")]
     /// A remote `@context` IRI could not be resolved against the base URL.
     ///
     /// Also used as a guard by the synchronous fast path, which refuses to
@@ -127,12 +126,10 @@ pub enum Error<E = std::convert::Infallible> {
     /// loader would have to fetch.
     LoadingDocumentFailed,
 
-    #[error("Processing mode conflict")]
     /// A context declares `@version` while the processor is running in JSON-LD
     /// 1.0 mode.
     ProcessingModeConflict,
 
-    #[error("Invalid `@context` entry")]
     /// A context entry is not permitted in the current processing mode.
     ///
     /// Raised for `@propagate`, `@import` and `@direction`, all of which are
@@ -140,34 +137,28 @@ pub enum Error<E = std::convert::Infallible> {
     /// contains `@import`.
     InvalidContextEntry,
 
-    #[error("Invalid `@import` value")]
     /// An `@import` value could not be resolved into an IRI against the base
     /// URL.
     InvalidImportValue,
 
-    #[error("Invalid remote context")]
     /// An `@import`ed document's `@context` is not a single context definition
     /// object.
     InvalidRemoteContext,
 
-    #[error("Invalid base IRI")]
     /// A `@base` value is neither an absolute IRI nor resolvable against the
     /// context's current base IRI.
     InvalidBaseIri,
 
-    #[error("Invalid vocabulary mapping")]
     /// A `@vocab` value did not expand to an IRI or blank node identifier.
     ///
     /// Also raised in JSON-LD 1.0 mode for a document-relative `@vocab`, which
     /// only became legal in 1.1.
     InvalidVocabMapping,
 
-    #[error("Cyclic IRI mapping")]
     /// A term definition depends on itself, directly or through a chain of
     /// prefixes or `@id` values.
     CyclicIriMapping,
 
-    #[error("Invalid term definition")]
     /// A term definition is malformed or uses a JSON-LD 1.1 entry in 1.0 mode.
     ///
     /// Raised for an empty term; for `@protected`, `@context`, `@nest` or
@@ -177,21 +168,18 @@ pub enum Error<E = std::convert::Infallible> {
     /// definition.
     InvalidTermDefinition,
 
-    #[error("Keyword redefinition")]
     /// A context tried to define a keyword as a term.
     ///
     /// `@type` is the one exception, and only under JSON-LD 1.1, where it may be
     /// given `@container: @set` and `@protected`.
     KeywordRedefinition,
 
-    #[error("Invalid `@protected` value")]
     /// An `@protected` entry holds something other than a boolean.
     ///
     /// Rejected while parsing the context syntax, so context processing itself
     /// never raises this variant.
     InvalidProtectedValue,
 
-    #[error("Invalid type mapping")]
     /// A `@type` entry in a term definition does not name a usable type.
     ///
     /// Raised when it expands to something that is not an IRI, `@id`, `@vocab`,
@@ -200,14 +188,12 @@ pub enum Error<E = std::convert::Infallible> {
     /// `@vocab`.
     InvalidTypeMapping,
 
-    #[error("Invalid reverse property")]
     /// An `@reverse` term definition is malformed.
     ///
     /// Raised when it also carries `@id` or `@nest`, or when its `@container` is
     /// anything other than `@set`, `@index` or null.
     InvalidReverseProperty,
 
-    #[error("Invalid IRI mapping")]
     /// A term could not be given an IRI mapping.
     ///
     /// Raised when an `@id` or `@reverse` value does not expand to an IRI or
@@ -217,18 +203,15 @@ pub enum Error<E = std::convert::Infallible> {
     /// vocabulary mapping.
     InvalidIriMapping,
 
-    #[error("Invalid keyword alias")]
     /// A term definition tried to alias `@context`, which must never be
     /// aliasable.
     InvalidKeywordAlias,
 
-    #[error("Invalid container mapping")]
     /// A `@container` value is not one of the permitted keywords or
     /// combinations, or uses `@graph`, `@id`, `@type`, an array or null under
     /// JSON-LD 1.0.
     InvalidContainerMapping,
 
-    #[error("Invalid scoped context")]
     /// A `@context` inside a term definition failed to process.
     ///
     /// The underlying error is deliberately replaced by this one, as the
@@ -237,29 +220,18 @@ pub enum Error<E = std::convert::Infallible> {
     /// resource limit says nothing about the scoped context's validity.
     InvalidScopedContext,
 
-    #[error("Protected term redefinition")]
     /// A term marked `@protected` was redefined with a different meaning,
     /// outside of a scope allowed to override protected terms.
     ProtectedTermRedefinition,
 
-    #[error(transparent)]
-    /// The [`Loader`] failed to fetch a document referenced by a remote
-    /// `@context` or by `@import`.
-    ContextLoadingFailed(#[from] LoadError<E>),
-
-    #[error("Unable to extract JSON-LD context from `{target}`: {error}")]
-    /// A fetched document could not be reduced to a `@context`.
+    /// A document referenced by a remote `@context` or by `@import` yields no
+    /// context.
     ///
-    /// Raised when the document is not JSON-LD, has no top-level object with a
+    /// Either the [`Loader`] failed to fetch it, or it could not be reduced to
+    /// a `@context`: it is not JSON-LD, has no top-level object with a
     /// `@context` entry, or holds a `@context` that is no valid context.
-    ContextExtractionFailed {
-        /// URL of the document the context could not be extracted from.
-        target: IriBuf,
-        /// Why no context could be extracted.
-        error: ExtractContextError,
-    },
+    ContextLoadingFailed(ContextLoadError<E>),
 
-    #[error("Recursive context inclusion")]
     /// A remote context includes itself, directly or indirectly.
     ///
     /// JSON-LD 1.0 only. Under 1.1 a context already on the remote-context
@@ -268,7 +240,6 @@ pub enum Error<E = std::convert::Infallible> {
     /// the [`Self::ContextOverflow`] limit constrains the chain.
     RecursiveContextInclusion,
 
-    #[error("Context overflow")]
     /// A processor-defined resource limit on context nesting was exceeded.
     ///
     /// Raised when the chain of remote contexts grows past
@@ -280,24 +251,73 @@ pub enum Error<E = std::convert::Infallible> {
     /// [1]: <https://www.w3.org/TR/json-ld11-api/#context-processing-algorithm>
     ContextOverflow,
 
-    #[error("Use of forbidden `@vocab`")]
     /// A term had to be expanded through the vocabulary mapping while
     /// [`Options::vocab`] was set to [`Action::Reject`].
     ForbiddenVocab,
 }
 
-impl<E> From<RejectVocab> for Error<E> {
-    fn from(_value: RejectVocab) -> Self {
-        Self::ForbiddenVocab
+impl<E> fmt::Display for Error<E> {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Self::TermDefinition { term, .. } => write!(f, "Invalid definition of `{term}`"),
+            Self::InvalidContextNullification => f.write_str("Invalid context nullification"),
+            Self::LoadingDocumentFailed => f.write_str("Remote document loading failed"),
+            Self::ProcessingModeConflict => f.write_str("Processing mode conflict"),
+            Self::InvalidContextEntry => f.write_str("Invalid `@context` entry"),
+            Self::InvalidImportValue => f.write_str("Invalid `@import` value"),
+            Self::InvalidRemoteContext => f.write_str("Invalid remote context"),
+            Self::InvalidBaseIri => f.write_str("Invalid base IRI"),
+            Self::InvalidVocabMapping => f.write_str("Invalid vocabulary mapping"),
+            Self::CyclicIriMapping => f.write_str("Cyclic IRI mapping"),
+            Self::InvalidTermDefinition => f.write_str("Invalid term definition"),
+            Self::KeywordRedefinition => f.write_str("Keyword redefinition"),
+            Self::InvalidProtectedValue => f.write_str("Invalid `@protected` value"),
+            Self::InvalidTypeMapping => f.write_str("Invalid type mapping"),
+            Self::InvalidReverseProperty => f.write_str("Invalid reverse property"),
+            Self::InvalidIriMapping => f.write_str("Invalid IRI mapping"),
+            Self::InvalidKeywordAlias => f.write_str("Invalid keyword alias"),
+            Self::InvalidContainerMapping => f.write_str("Invalid container mapping"),
+            Self::InvalidScopedContext => f.write_str("Invalid scoped context"),
+            Self::ProtectedTermRedefinition => f.write_str("Protected term redefinition"),
+            // Transparent: the loading error describes itself.
+            Self::ContextLoadingFailed(error) => fmt::Display::fmt(error, f),
+            Self::RecursiveContextInclusion => f.write_str("Recursive context inclusion"),
+            Self::ContextOverflow => f.write_str("Context overflow"),
+            Self::ForbiddenVocab => f.write_str("Use of forbidden `@vocab`"),
+        }
+    }
+}
+
+impl<E> std::error::Error for Error<E>
+where
+    E: std::error::Error + 'static,
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::TermDefinition { error, .. } => Some(error.as_ref()),
+            // Transparent, as its `Display` is: the source is the loading
+            // error's own.
+            Self::ContextLoadingFailed(error) => std::error::Error::source(error),
+            _ => None,
+        }
     }
 }
 
 impl<E> From<ContextLoadError<E>> for Error<E> {
     fn from(error: ContextLoadError<E>) -> Self {
-        match error {
-            ContextLoadError::LoadingDocumentFailed(error) => Self::ContextLoadingFailed(error),
-            ContextLoadError::ContextExtractionFailed { target, error } => Self::ContextExtractionFailed { target, error },
-        }
+        Self::ContextLoadingFailed(error)
+    }
+}
+
+impl<E> From<LoadError<E>> for Error<E> {
+    fn from(error: LoadError<E>) -> Self {
+        Self::ContextLoadingFailed(ContextLoadError::LoadingDocumentFailed(error))
+    }
+}
+
+impl<E> From<RejectVocab> for Error<E> {
+    fn from(_value: RejectVocab) -> Self {
+        Self::ForbiddenVocab
     }
 }
 
@@ -348,8 +368,7 @@ impl<E> Error<E> {
             Self::InvalidContainerMapping => ErrorCode::InvalidContainerMapping,
             Self::InvalidScopedContext => ErrorCode::InvalidScopedContext,
             Self::ProtectedTermRedefinition => ErrorCode::ProtectedTermRedefinition,
-            Self::ContextLoadingFailed(_) => ErrorCode::LoadingRemoteContextFailed,
-            Self::ContextExtractionFailed { .. } => ErrorCode::LoadingRemoteContextFailed,
+            Self::ContextLoadingFailed(error) => error.code(),
             Self::RecursiveContextInclusion => ErrorCode::RecursiveContextInclusion,
             Self::ContextOverflow => ErrorCode::ContextOverflow,
             Self::ForbiddenVocab => ErrorCode::InvalidVocabMapping,

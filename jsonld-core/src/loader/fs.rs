@@ -12,18 +12,19 @@ use std::{
 
 /// Loading error.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
     /// No mount point found for the given IRI.
     #[error("no mount point")]
     NoMountPoint,
 
     /// IO error.
-    #[error("IO: {0}")]
-    IO(std::io::Error),
+    #[error("IO error")]
+    IO(#[source] std::io::Error),
 
     /// Parse error.
-    #[error("parse error: {0}")]
-    Parse(jstrict::parse::Error),
+    #[error("parse error")]
+    Parse(#[source] jstrict::parse::Error),
 }
 
 fn ld_json_mime() -> MediaTypeBuf {

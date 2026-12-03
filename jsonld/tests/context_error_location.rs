@@ -91,7 +91,7 @@ fn a_term_depending_on_an_invalid_term_names_the_invalid_one() {
 #[test]
 fn a_remote_context_that_cannot_be_extracted_names_its_url() {
     let error = processing_error(&format!(r#""{INVALID_REMOTE}""#));
-    let Error::ContextExtractionFailed { target, error } = error else {
+    let Error::ContextLoadingFailed(ContextLoadError::ContextExtractionFailed { target, error }) = error else {
         panic!("expected an extraction failure, got {error}");
     };
     assert_eq!(target.as_str(), INVALID_REMOTE);
@@ -113,4 +113,30 @@ fn loading_a_context_reference_names_the_url_it_cannot_extract_from() {
         panic!("expected an extraction failure, got {error}");
     };
     assert_eq!(target.as_str(), INVALID_REMOTE);
+}
+
+/// Each layer of an error describes itself and hands its cause on as its
+/// `source`, so a reporter walking the chain names each layer once: the
+/// remote document, its `@context` entry, the term, and what is wrong with the
+/// term's definition.
+#[test]
+fn each_layer_of_an_error_describes_itself_once() {
+    let error = processing_error(&format!(r#""{INVALID_REMOTE}""#));
+
+    let mut layers = vec![error.to_string()];
+    let mut cause = std::error::Error::source(&error);
+    while let Some(error) = cause {
+        layers.push(error.to_string());
+        cause = error.source();
+    }
+
+    assert_eq!(
+        layers,
+        [
+            format!("context extraction from `{INVALID_REMOTE}` failed"),
+            "invalid `@context` entry".to_owned(),
+            "Invalid entry `speed`".to_owned(),
+            "unexpected number, expected string or object".to_owned(),
+        ]
+    );
 }

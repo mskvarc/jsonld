@@ -58,6 +58,7 @@ pub use value_hint::{ValueHint, ValueKind};
 
 #[derive(Debug, thiserror::Error)]
 /// Error raised while compacting a document.
+#[non_exhaustive]
 pub enum Error<E = std::convert::Infallible> {
     #[error("IRI confused with prefix")]
     /// An IRI cannot be written out because it would be read back as a
@@ -78,7 +79,14 @@ pub enum Error<E = std::convert::Infallible> {
     /// an output for this state.
     CollidingEntry,
 
-    #[error("Context processing failed: {0}")]
+    #[error("Compaction to list of lists")]
+    /// A term whose container mapping is `@list` was given a second list,
+    /// which a compacted document can only write as a list of lists.
+    ///
+    /// JSON-LD 1.0 only: 1.1 allows lists of lists.
+    CompactionToListOfLists,
+
+    #[error(transparent)]
     /// A `@context` encountered during compaction could not be processed.
     ///
     /// Compaction processes scoped contexts (`@context` entries inside term
@@ -94,6 +102,7 @@ impl<E> Error<E> {
             Self::IriConfusedWithPrefix => ErrorCode::IriConfusedWithPrefix,
             Self::InvalidNestValue => ErrorCode::InvalidNestValue,
             Self::CollidingEntry => ErrorCode::ConflictingIndexes,
+            Self::CompactionToListOfLists => ErrorCode::CompactionToListOfLists,
             Self::ContextProcessing(e) => e.code(),
         }
     }

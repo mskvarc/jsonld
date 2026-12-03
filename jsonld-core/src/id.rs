@@ -537,6 +537,7 @@ pub enum Ref<'a, T = IriBuf, B = BlankIdBuf> {
 /// Error returned by [`generator_next_id`] when the underlying generator
 /// produced a term that cannot be turned into a [`ValidId`].
 #[derive(Debug, Clone, Copy, thiserror::Error)]
+#[non_exhaustive]
 pub enum GeneratedIdError {
     #[error("generator yielded unsupported term type")]
     /// Generator yielded unsupported term type.

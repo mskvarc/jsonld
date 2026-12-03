@@ -272,22 +272,18 @@ impl<T, B> IntoIterator for Definitions<T, B> {
 ///
 /// Such definition compared to a [`NormalTermDefinition`] can only contain
 /// a `@container` and `@protected` value.
-#[derive(PartialEq, Eq, Clone)]
+///
+/// The default definition has neither entry.
+#[derive(PartialEq, Eq, Clone, Default)]
 pub struct TypeTermDefinition {
-    /// Type container.
-    pub container: TypeContainer,
+    /// Type container, `None` when the definition only sets `@protected`.
+    ///
+    /// A definition with the `@set` container and one without differ, so
+    /// that a protected `@type` cannot be redefined without it.
+    pub container: Option<TypeContainer>,
 
     /// Protection flag.
     pub protected: bool,
-}
-
-impl Default for TypeTermDefinition {
-    fn default() -> Self {
-        Self {
-            container: TypeContainer::Set,
-            protected: false,
-        }
-    }
 }
 
 impl TypeTermDefinition {
@@ -387,7 +383,7 @@ impl<T, B> TermDefinition<T, B> {
     /// Returns the container mapping of the term.
     pub fn container(&self) -> Container {
         match self {
-            Self::Type(d) => d.container.into(),
+            Self::Type(d) => d.container.map_or(Container::None, Into::into),
             Self::Normal(d) => d.container,
         }
     }
@@ -521,7 +517,7 @@ impl<'a, T, B> TermDefinitionRef<'a, T, B> {
     #[must_use]
     pub fn container(&self) -> Container {
         match self {
-            Self::Type(d) => d.container.into(),
+            Self::Type(d) => d.container.map_or(Container::None, Into::into),
             Self::Normal(d) => d.container,
         }
     }

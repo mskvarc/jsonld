@@ -20,6 +20,14 @@ use tokio::runtime::Builder as RuntimeBuilder;
 // `#ta038` asserts. Honouring `#t0038` would also break `#tp001`, which requires
 // the prefix flag in JSON-LD 1.0 processing mode; no single rule satisfies both.
 #[ignore_test("#t0038", see = "https://github.com/w3c/json-ld-api/commit/c482f4578627443d6c316812e4cd79961b40fdd3")]
+// `#te001` (JSON-LD 1.0) expects `compaction to list of lists` for an input
+// that holds a list object among the items of another list object. Compaction
+// expands its input first, and expand `#ter32` expects JSON-LD 1.0 expansion to
+// refuse that very shape with `list of lists`, so no processor passes both;
+// this one follows `#ter32`, and fails `#te001` with `list of lists`.
+// Compaction itself raises `compaction to list of lists` where the 1.0
+// compaction algorithm does (step 7.6.4.3: a second list for an `@list` term).
+#[ignore_test("#te001", see = "https://www.w3.org/TR/2014/REC-json-ld-api-20140116/#compaction-algorithm")]
 mod compact {
     use iri_rs::Iri;
 
@@ -141,19 +149,38 @@ impl compact::Test {
                 );
             }
             compact::Description::Negative { expected_error_code } => {
-                if let Ok(json_ld) = loader.dereference(&mut vocabulary, input).await {
-                    let result: Result<_, _> = json_ld.compact_full(&mut vocabulary, context, &loader, options, ()).await;
+                // The input is passed by URL, so that a test whose input fails
+                // to load checks the code the processor reports for it too.
+                let result = RemoteDocumentReference::iri(input)
+                    .compact_full(&mut vocabulary, context, &loader, options, ())
+                    .await;
 
-                    if let Ok(expanded) = result {
-                        panic!(
-                            "expansion succeeded when it should have failed with `{expected_error_code}`\n{comments}\noutput=\n{}",
-                            expanded.with(&vocabulary).pretty_print()
-                        )
-                    }
-                } else {
-                    // ...
+                match result {
+                    Ok(compacted) => panic!(
+                        "compaction succeeded when it should have failed with `{expected_error_code}`\n{comments}\noutput=\n{}",
+                        compacted.with(&vocabulary).pretty_print()
+                    ),
+                    Err(error) => assert_eq!(
+                        error.code().as_str(),
+                        expected_error_code,
+                        "compaction failed with another code than the expected one\n{comments}\nerror: {}",
+                        error_chain(&error)
+                    ),
                 }
             }
         }
     }
+}
+
+/// `error` followed by each error of its `source()` chain, so a failed
+/// assertion shows every layer of the error that was raised.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        text.push_str(": ");
+        text.push_str(&error.to_string());
+        cause = error.source();
+    }
+    text
 }

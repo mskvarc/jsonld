@@ -5,6 +5,7 @@ use std::{convert::TryFrom, fmt};
 /// One variant per error code of the JSON-LD 1.1 API specification, plus a few
 /// codes specific to this implementation (noted on the variants concerned).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+#[non_exhaustive]
 pub enum ErrorCode {
     /// Two properties which expand to the same keyword have been detected.
     /// This might occur if a keyword and an alias thereof are used at the same time.
@@ -184,6 +185,12 @@ pub enum ErrorCode {
     /// JSON-LD 1.0 only: 1.1 allows lists of lists.
     ListOfLists,
 
+    /// Compaction would have to write a list of lists: a term whose container
+    /// mapping is `@list` was given a second list.
+    ///
+    /// JSON-LD 1.0 only: 1.1 allows lists of lists.
+    CompactionToListOfLists,
+
     /// The same key appeared twice in a JSON object.
     ///
     /// Specific to this implementation; not defined by the JSON-LD API
@@ -200,6 +207,7 @@ impl ErrorCode {
     pub fn as_str(&self) -> &str {
         use ErrorCode::{
             CollidingKeywords,
+            CompactionToListOfLists,
             ConflictingIndexes,
             ContextOverflow,
             CyclicIriMapping,
@@ -307,6 +315,7 @@ impl ErrorCode {
             ProtectedTermRedefinition => "protected term redefinition",
             RecursiveContextInclusion => "recursive context inclusion",
             ListOfLists => "list of lists",
+            CompactionToListOfLists => "compaction to list of lists",
             DuplicateKey => "duplicate key",
         }
     }
@@ -318,6 +327,7 @@ impl<'a> TryFrom<&'a str> for ErrorCode {
     fn try_from(name: &'a str) -> Result<ErrorCode, ()> {
         use ErrorCode::{
             CollidingKeywords,
+            CompactionToListOfLists,
             ConflictingIndexes,
             ContextOverflow,
             CyclicIriMapping,
@@ -424,6 +434,7 @@ impl<'a> TryFrom<&'a str> for ErrorCode {
             "protected term redefinition" => Ok(ProtectedTermRedefinition),
             "recursive context inclusion" => Ok(RecursiveContextInclusion),
             "list of lists" => Ok(ListOfLists),
+            "compaction to list of lists" => Ok(CompactionToListOfLists),
             "duplicate key" => Ok(DuplicateKey),
             _ => Err(()),
         }

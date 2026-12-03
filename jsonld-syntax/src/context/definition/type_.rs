@@ -8,10 +8,13 @@ use std::{hash::Hash, str::FromStr};
 /// than a string: it configures how the `@type` entries of the described node
 /// objects are handled.
 pub struct Type {
-    #[cfg_attr(feature = "serde", serde(rename = "@container"))]
+    #[cfg_attr(feature = "serde", serde(rename = "@container", default, skip_serializing_if = "Option::is_none"))]
     /// The `@container` entry, which may only be `@set`: node types are then
     /// always represented as an array.
-    pub container: TypeContainer,
+    ///
+    /// Absent when the definition only sets `@protected`; a definition holds
+    /// at least one of the two entries.
+    pub container: Option<TypeContainer>,
 
     #[cfg_attr(feature = "serde", serde(rename = "@protected", default, skip_serializing_if = "Option::is_none"))]
     /// The `@protected` entry, forbidding later contexts from overriding this
@@ -24,7 +27,7 @@ impl Type {
     #[must_use]
     pub fn iter(&self) -> ContextTypeEntries {
         ContextTypeEntries {
-            container: Some(self.container),
+            container: self.container,
             protected: self.protected,
         }
     }

@@ -65,7 +65,11 @@ impl<I> JsonLdProcessor<I> for RemoteDocument<I> {
         let mut active_context = Context::new(options.base.clone().or_else(|| self.url().cloned()));
 
         if let Some(expand_context) = options.expand_context.take() {
-            let context = load_context(expand_context, vocabulary, loader).await.map_err(ExpandError::ContextLoading)?;
+            // A context that cannot be loaded fails processing, as a remote
+            // `@context` the algorithm dereferences itself does.
+            let context = load_context(expand_context, vocabulary, loader)
+                .await
+                .map_err(|error| ExpandError::ContextProcessing(error.into()))?;
             // One held in memory resolves against the original base URL.
             let base_url = active_context.original_base_url().cloned();
             active_context = process_context_document(
@@ -85,7 +89,7 @@ impl<I> JsonLdProcessor<I> for RemoteDocument<I> {
         if let Some(context_url) = self.context_url() {
             let context = load_context(RemoteDocumentReference::Iri(context_url.clone()), vocabulary, loader)
                 .await
-                .map_err(ExpandError::ContextLoading)?;
+                .map_err(|error| ExpandError::ContextProcessing(error.into()))?;
             active_context = process_context_document(
                 &context,
                 vocabulary,
@@ -251,7 +255,8 @@ impl<I> JsonLdProcessor<I> for RemoteDocumentReference<I, jstrict::Value> {
         N::BlankId: 'a + Clone + Eq + Hash,
         L: Loader,
     {
-        let doc = self.loaded_with(vocabulary, loader).await?;
+        // Loading the input is the first step of expanding it.
+        let doc = self.loaded_with(vocabulary, loader).await.map_err(ExpandError::Loading)?;
         JsonLdProcessor::compact_full(doc.as_ref(), vocabulary, context, loader, options, warnings).await
     }
 
@@ -270,7 +275,8 @@ impl<I> JsonLdProcessor<I> for RemoteDocumentReference<I, jstrict::Value> {
         N::BlankId: 'a + Clone + Eq + Hash,
         L: Loader,
     {
-        let doc = self.loaded_with(vocabulary, loader).await?;
+        // Loading the input is the first step of expanding it.
+        let doc = self.loaded_with(vocabulary, loader).await.map_err(ExpandError::Loading)?;
         JsonLdProcessor::flatten_full(doc.as_ref(), vocabulary, generator, context, loader, options, warnings).await
     }
 }

@@ -58,6 +58,7 @@ pub(crate) type ExpandedLiteral<T, B> = IndexedObject<T, B>;
 
 /// Error raised while expanding a scalar into a literal or a node reference.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum LiteralExpansionError {
     /// The active property has a type mapping that is neither `@id`, `@vocab`,
     /// `@none` nor an IRI, so it cannot be used as the datatype of the

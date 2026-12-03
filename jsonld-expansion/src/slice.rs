@@ -5,9 +5,10 @@ use std::hash::Hash;
 
 /// Error of [`expand_slice`].
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SliceExpansionError<E> {
     /// The bytes are not one well-formed JSON text (RFC 8259).
-    #[error("invalid JSON: {0}")]
+    #[error("invalid JSON")]
     Syntax(#[from] jstrict::parse::Error),
     /// The JSON text is not a document the Expansion algorithm accepts.
     #[error(transparent)]

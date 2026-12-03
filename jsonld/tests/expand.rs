@@ -150,15 +150,27 @@ impl expand::Test {
                             expanded.with(&vocabulary).pretty_print()
                         )
                     }
-                    Err(_e) => {
-                        // The test only asserts that expansion failed, not that
-                        // it failed with `expected_error_code`: this
-                        // implementation's error codes do not yet line up with
-                        // the ones the manifests name, so comparing them would
-                        // fail on tests whose actual behaviour is correct.
-                    }
+                    Err(error) => assert_eq!(
+                        error.code().as_str(),
+                        expected_error_code,
+                        "expansion failed with another code than the expected one\n{comments}\nerror: {}",
+                        error_chain(&error)
+                    ),
                 }
             }
         }
     }
+}
+
+/// `error` followed by each error of its `source()` chain, so a failed
+/// assertion shows every layer of the error that was raised.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        text.push_str(": ");
+        text.push_str(&error.to_string());
+        cause = error.source();
+    }
+    text
 }

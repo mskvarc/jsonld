@@ -27,6 +27,7 @@ pub use expanded::{serialize_node_with, serialize_object_with};
 
 #[derive(Debug, thiserror::Error)]
 /// Error raised while serializing a document.
+#[non_exhaustive]
 pub enum Error {
     #[error("invalid graph label")]
     /// Invalid graph label.

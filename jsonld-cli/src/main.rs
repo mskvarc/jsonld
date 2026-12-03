@@ -122,22 +122,22 @@ type ReqwestLoaderError = jsonld::loader::reqwest::Error;
 
 #[derive(Debug, thiserror::Error)]
 enum CliError {
-    #[error("io error: {0}")]
+    #[error("io error")]
     Io(#[from] std::io::Error),
 
-    #[error("JSON parse error: {0}")]
+    #[error("JSON parse error")]
     Parse(#[from] jstrict::parse::Error),
 
-    #[error("invalid blank id prefix: {0}")]
+    #[error("invalid blank id prefix")]
     BlankPrefix(#[from] rdfx::generator::InvalidBlankPrefix),
 
-    #[error("loading failed: {0}")]
+    #[error(transparent)]
     Loading(#[from] jsonld::LoadError<ReqwestLoaderError>),
 
     #[error(transparent)]
     Expand(#[from] jsonld::ExpandError<ReqwestLoaderError>),
 
-    #[error("unable to extract JSON-LD context: {0}")]
+    #[error("unable to extract JSON-LD context")]
     ContextExtraction(#[from] jsonld::ExtractContextError),
 
     #[error(transparent)]
@@ -172,7 +172,7 @@ async fn main() -> ExitCode {
     match run(args).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            tracing::error!("{e}");
+            tracing::error!("{}", ErrorChain(&e));
             ExitCode::FAILURE
         }
     }
@@ -187,6 +187,28 @@ fn max_level(verbosity: u8) -> Level {
         2 => Level::INFO,
         3 => Level::DEBUG,
         _ => Level::TRACE,
+    }
+}
+
+/// Displays an error followed by each error of its [`source`] chain, joined
+/// by `: `.
+///
+/// The errors of the `jsonld` crates describe their own layer only and expose
+/// their cause as their source, so the error alone would not say why it
+/// happened.
+///
+/// [`source`]: std::error::Error::source
+struct ErrorChain<'a>(&'a dyn std::error::Error);
+
+impl std::fmt::Display for ErrorChain<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}", self.0)?;
+        let mut cause = self.0.source();
+        while let Some(error) = cause {
+            write!(f, ": {error}")?;
+            cause = error.source();
+        }
+        Ok(())
     }
 }
 

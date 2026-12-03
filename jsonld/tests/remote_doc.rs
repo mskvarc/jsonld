@@ -19,17 +19,14 @@
 use contextual::WithContext;
 use iri_rs::{Iri, IriBuf};
 use jsonld::{
-    ExpandError,
     ExpandedDocument,
     JsonLdProcessor,
-    LoadError,
     Options,
     Print,
     RemoteDocumentReference,
     ReqwestLoader,
     TryFromJson,
-    loader::reqwest::Error as HttpError,
-    syntax::{ErrorCode, Parse, Value},
+    syntax::{Parse, Value},
 };
 use rdfx::vocabulary::{IndexVocabulary, IriVocabularyMut};
 use std::{
@@ -124,7 +121,7 @@ impl remote_doc::Test {
 
         match self.desc {
             remote_doc::Description::Positive { expect } => {
-                let expanded = result.unwrap_or_else(|error| panic!("expansion failed: {error}\n{comments}"));
+                let expanded = result.unwrap_or_else(|error| panic!("expansion failed: {}\n{comments}", error_chain(&error)));
                 let text = fs::read_to_string(file_of(expect.as_str())).unwrap().replace(PUBLISHED, &origin);
                 let (json, _) = Value::parse_str(&text).unwrap();
                 let expected = ExpandedDocument::try_from_json_in(&mut vocabulary, json).unwrap();
@@ -141,25 +138,23 @@ impl remote_doc::Test {
                     "expansion succeeded when it should have failed with `{expected_error_code}`\n{comments}\noutput=\n{}",
                     expanded.with(&vocabulary).pretty_print()
                 ),
-                Err(error) => assert_eq!(manifest_code(&error).as_str(), expected_error_code, "{error}\n{comments}"),
+                Err(error) => assert_eq!(error.code().as_str(), expected_error_code, "{}\n{comments}", error_chain(&error)),
             },
         }
     }
 }
 
-/// The code the manifest names for `error`.
-///
-/// [`ExpandError::code`] reports every loader failure as `loading document
-/// failed`, so the one failure the HTTP loader tells apart is read from the
-/// loader's own error.
-fn manifest_code(error: &ExpandError<HttpError>) -> ErrorCode {
-    match error {
-        ExpandError::Loading(LoadError {
-            source: HttpError::MultipleContextLinkHeaders,
-            ..
-        }) => ErrorCode::MultipleContextLinkHeaders,
-        other => other.code(),
+/// `error` followed by each error of its `source()` chain, so a failed
+/// assertion shows every layer of the error that was raised.
+fn error_chain(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = error.source();
+    while let Some(error) = cause {
+        text.push_str(": ");
+        text.push_str(&error.to_string());
+        cause = error.source();
     }
+    text
 }
 
 /// The file of the mounted suite a published URL names.

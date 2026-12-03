@@ -218,9 +218,10 @@ fn is_anonymous<I: ReverseTermInterpretation>(interpretation: &I, id: &I::Resour
 }
 
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum SerializationError {
     #[error("invalid JSON")]
-    InvalidJson(Box<ld_core::ContextIris>, jstrict::parse::Error),
+    InvalidJson(Box<ld_core::ContextIris>, #[source] jstrict::parse::Error),
 
     #[error("invalid boolean value")]
     InvalidBoolean(Box<ld_core::ContextIris>, String),

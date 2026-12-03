@@ -1,6 +1,7 @@
 use super::Environment;
 use crate::{ExpandedDocument, Id, Indexed, IndexedNode, IndexedObject, Node, NodeParts, Object, hash::IndexMap, object};
 use derive_where::derive_where;
+use jsonld_syntax::ErrorCode;
 use rdfx::{
     LocalGenerator,
     vocabulary::{BlankIdVocabulary, IriVocabulary, VocabularyMut},
@@ -23,6 +24,7 @@ pub struct ConflictingIndexes<T, B> {
 
 /// Error returned by node-map construction.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum NodeMapError<T, B> {
     #[error(transparent)]
     /// A node was given two different `@index` values.
@@ -31,6 +33,20 @@ pub enum NodeMapError<T, B> {
     #[error(transparent)]
     /// A blank node identifier could not be generated.
     GeneratedId(#[from] crate::id::GeneratedIdError),
+}
+
+impl<T, B> NodeMapError<T, B> {
+    /// Returns the JSON-LD error code this error reports as.
+    #[must_use]
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Conflicting(_) => ErrorCode::ConflictingIndexes,
+            // `GeneratedIdError` has no counterpart in the spec's error-code
+            // registry (the spec assumes identifier generation cannot fail).
+            // `ConflictingIndexes` is the closest flattening-stage code.
+            Self::GeneratedId(_) => ErrorCode::ConflictingIndexes,
+        }
+    }
 }
 
 /// Default graph of a node map, paired with its named graphs.

@@ -3,12 +3,13 @@ use jsonld_syntax::ErrorCode;
 
 #[derive(Debug, thiserror::Error)]
 /// Error raised while expanding a document.
+#[non_exhaustive]
 pub enum Error<E = std::convert::Infallible> {
-    #[error("Invalid context: {0}")]
+    #[error("Invalid context")]
     /// The value of an `@context` entry is not a valid JSON-LD context.
     ContextSyntax(#[from] jsonld_syntax::context::InvalidContext),
 
-    #[error("Context processing failed: {0}")]
+    #[error(transparent)]
     /// Processing a local, scoped or remote `@context` failed. This includes
     /// the failures of the document loader fetching a remote context.
     ContextProcessing(jsonld_context_processing::Error<E>),

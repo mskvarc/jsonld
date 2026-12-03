@@ -1,5 +1,6 @@
 //! Simple document and context loader based on [`reqwest`](https://crates.io/crates/reqwest)
 use crate::{LoadError, Profile};
+use jsonld_syntax::ErrorCode;
 
 use super::{LD_JSON_MEDIA_TYPE, Loader, RemoteDocument};
 use crate::HashSet;
@@ -68,11 +69,12 @@ impl Default for Options {
 
 /// Loading error.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum Error {
-    #[error("HTTP request failed: {0}")]
+    #[error("HTTP request failed")]
     /// The HTTP request could not be completed — a connection, TLS, timeout
     /// or middleware failure.
-    Reqwest(reqwest_middleware::Error),
+    Reqwest(#[source] reqwest_middleware::Error),
 
     #[error("query failed: status code {0}")]
     /// The server answered with a non-success status code.
@@ -98,9 +100,9 @@ pub enum Error {
     /// Carries that limit, in bytes.
     TooLarge(usize),
 
-    #[error("JSON parse error: {0}")]
+    #[error("JSON parse error")]
     /// The response body is not well-formed JSON.
-    Parse(jstrict::parse::Error<utf8_decode::Utf8Error>),
+    Parse(#[source] jstrict::parse::Error<utf8_decode::Utf8Error>),
 }
 
 /// `reqwest`-based loader.
@@ -204,7 +206,7 @@ impl Loader for ReqwestLoader {
                             for link in response.headers().get_all(LINK).into_iter().flat_map(Link::parse_header) {
                                 if link.rel() == Some(b"http://www.w3.org/ns/json-ld#context") {
                                     if context_url.is_some() {
-                                        return Err(LoadError::new(url, Error::MultipleContextLinkHeaders));
+                                        return Err(LoadError::new(url, Error::MultipleContextLinkHeaders).with_code(ErrorCode::MultipleContextLinkHeaders));
                                     }
 
                                     if let Ok(resolved) = link.href().resolved(&url)

@@ -1,5 +1,6 @@
 use crate::HashSet;
 use iri_rs::{Iri, IriBuf, iri};
+use jsonld_syntax::ErrorCode;
 use mediatype::{
     MediaType,
     MediaTypeBuf,
@@ -110,19 +111,38 @@ impl<I> RemoteDocumentReference<I> {
 
 #[derive(Debug, thiserror::Error)]
 /// Error raised while loading a remote context.
+#[non_exhaustive]
 pub enum ContextLoadError<E> {
     #[error(transparent)]
     /// The document carrying the context could not be loaded.
     LoadingDocumentFailed(#[from] LoadError<E>),
 
-    #[error("context extraction from `{target}` failed: {error}")]
+    #[error("context extraction from `{target}` failed")]
     /// No context could be extracted from the loaded document.
     ContextExtractionFailed {
         /// URL of the document the context could not be extracted from.
         target: IriBuf,
         /// Why no context could be extracted.
+        #[source]
         error: ExtractContextError,
     },
+}
+
+impl<E> ContextLoadError<E> {
+    /// Returns the JSON-LD error code this error reports as.
+    ///
+    /// A context document that cannot be loaded is `loading remote context
+    /// failed` ([context processing][1] step 5.2.5.1), whichever code the
+    /// loader gave its failure; one loaded is reported by
+    /// [`ExtractContextError::code`].
+    ///
+    /// [1]: https://www.w3.org/TR/json-ld11-api/#context-processing-algorithm
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::LoadingDocumentFailed(_) => ErrorCode::LoadingRemoteContextFailed,
+            Self::ContextExtractionFailed { error, .. } => error.code(),
+        }
+    }
 }
 
 impl<I> RemoteContextReference<I> {
@@ -481,23 +501,60 @@ impl<I> Profile<I> {
 /// Loading error: wraps the loader-specific error with the IRI we tried to
 /// load.
 #[derive(Debug, thiserror::Error)]
-#[error("loading document `{target}` failed: {source}")]
+#[error("loading document `{target}` failed")]
 /// Error raised while loading a remote document, with the URL that failed.
+///
+/// It also carries the JSON-LD error code the failure reports as, which the
+/// loader sets: the loader error type is the loader's own, so only the loader
+/// knows which of its failures the specification names more precisely than
+/// `loading document failed`.
 pub struct LoadError<E> {
     /// URL whose loading failed.
     pub target: IriBuf,
     #[source]
     /// Underlying loader error.
     pub source: E,
+    /// The code reported by [`Self::code`].
+    code: ErrorCode,
 }
 
 impl<E> LoadError<E> {
-    /// Creates a new `LoadError`.
+    /// Creates a new `LoadError`, reported as `loading document failed`.
+    ///
+    /// Use [`Self::with_code`] for a failure the specification gives another
+    /// code.
     pub fn new(target: IriBuf, source: E) -> Self {
-        Self { target, source }
+        Self {
+            target,
+            source,
+            code: ErrorCode::LoadingDocumentFailed,
+        }
     }
 
-    /// Rewrites the underlying error, keeping the URL that failed.
+    /// Returns this error reported as `code` instead.
+    ///
+    /// The [`LoadDocumentCallback`][1] rejects a document with `multiple
+    /// context link headers`, for instance, which is how [`ReqwestLoader`]
+    /// reports one.
+    ///
+    /// [1]: https://www.w3.org/TR/json-ld11-api/#loaddocumentcallback
+    #[must_use]
+    pub fn with_code(self, code: ErrorCode) -> Self {
+        Self { code, ..self }
+    }
+
+    /// Returns the JSON-LD error code this error reports as: `loading document
+    /// failed`, unless the loader named another one with [`Self::with_code`].
+    ///
+    /// This is the code of a document that failed to load. Context processing
+    /// reports a remote context that failed to load as `loading remote context
+    /// failed` instead, as the specification asks.
+    pub fn code(&self) -> ErrorCode {
+        self.code
+    }
+
+    /// Rewrites the underlying error, keeping the URL that failed and the
+    /// code.
     pub fn map_source<F, U>(self, f: F) -> LoadError<U>
     where
         F: FnOnce(E) -> U,
@@ -505,6 +562,7 @@ impl<E> LoadError<E> {
         LoadError {
             target: self.target,
             source: f(self.source),
+            code: self.code,
         }
     }
 }
@@ -571,9 +629,10 @@ impl<L: Loader> Loader for &mut L {
 
 /// Context extraction error.
 #[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
 pub enum ExtractContextError {
-    /// Unexpected JSON value.
-    #[error("unexpected {0}")]
+    /// Unexpected JSON value: the document is not a JSON object.
+    #[error("unexpected {0}, expected object")]
     Unexpected(jstrict::Kind),
 
     /// No context definition found.
@@ -584,12 +643,30 @@ pub enum ExtractContextError {
     #[error("duplicate `@context` entry")]
     DuplicateContext,
 
-    /// JSON syntax error.
-    #[error("JSON-LD context syntax error: {0}")]
-    Syntax(jsonld_syntax::context::InvalidContext),
+    /// The `@context` entry holds no valid context.
+    #[error("invalid `@context` entry")]
+    Syntax(#[source] jsonld_syntax::context::InvalidContext),
 }
 
 impl ExtractContextError {
+    /// Returns the JSON-LD error code this error reports as.
+    ///
+    /// A document with no top-level map holding a `@context` entry is an
+    /// `invalid remote context` ([context processing][1] step 5.2.5.2). An
+    /// invalid context in the entry is reported as processing it would
+    /// report it, by [`InvalidContext::code`](jsonld_syntax::context::InvalidContext::code),
+    /// and a duplicate entry as a duplicate key.
+    ///
+    /// [1]: https://www.w3.org/TR/json-ld11-api/#context-processing-algorithm
+    #[must_use]
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::Unexpected(_) | Self::NoContext => ErrorCode::InvalidRemoteContext,
+            Self::DuplicateContext => ErrorCode::DuplicateKey,
+            Self::Syntax(error) => error.code(),
+        }
+    }
+
     fn duplicate_context(jstrict::object::Duplicate(_, _): jstrict::object::Duplicate<jstrict::object::Entry>) -> Self {
         Self::DuplicateContext
     }
