@@ -14,7 +14,7 @@ use syntax::{
 /// the pair as one definition without building a merged copy.
 ///
 /// [1]: https://www.w3.org/TR/json-ld11-api/#context-processing-algorithm
-pub struct Merged<'a> {
+pub(crate) struct Merged<'a> {
     base: &'a syntax::context::Definition,
     imported: Option<syntax::context::Context>,
 }
@@ -147,7 +147,7 @@ type BindingRef<'a> = (&'a syntax::context::definition::Key, Nullable<&'a syntax
 /// Yields the imported definition's terms first, skipping any the importing
 /// definition also defines, then the importing definition's own terms. Every
 /// term therefore appears exactly once, bound to the definition that wins.
-pub struct MergedBindings<'a> {
+pub(crate) struct MergedBindings<'a> {
     base: &'a syntax::context::Definition,
     base_bindings: syntax::context::definition::BindingsIter<'a>,
     imported_bindings: Option<syntax::context::definition::BindingsIter<'a>>,

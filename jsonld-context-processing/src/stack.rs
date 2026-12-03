@@ -60,7 +60,7 @@ impl<I> StackNode<I> {
 /// step 5.2.4: "If context was previously dereferenced, then the processor MUST
 /// NOT do a further dereference". The chain is per branch of the recursion; the
 /// record is per run.
-pub struct ProcessingStack<I> {
+pub(crate) struct ProcessingStack<I> {
     head: Option<Arc<StackNode<I>>>,
     dereferenced: Arc<Mutex<Dereferenced<I>>>,
 }
@@ -124,30 +124,14 @@ impl<I> ProcessingStack<I> {
         }
     }
 
-    /// Pushes `url` onto the stack, unless it is already there.
-    ///
-    /// Returns `true` when the URL was added, and `false` when it was already on
-    /// the stack and nothing changed. What `false` means is version-dependent:
-    /// JSON-LD 1.0 treats it as a recursive context inclusion error, while 1.1
-    /// skips the context only while validating a scoped context (step 5.2.2)
-    /// and otherwise processes it again, which is [`Self::enter`].
-    pub fn push(&mut self, url: I) -> bool
-    where
-        I: PartialEq,
-    {
-        if self.cycle(&url) {
-            false
-        } else {
-            self.enter(url);
-            true
-        }
-    }
-
     /// Pushes `url` onto the stack whether or not it is already there.
     ///
     /// This is step 5.2.3's "add context to remote contexts": under JSON-LD 1.1
     /// a context named again outside scoped-context validation is processed
-    /// again, and each processing counts toward [`MAX_REMOTE_CONTEXTS`].
+    /// again, and each processing counts toward [`MAX_REMOTE_CONTEXTS`]. What
+    /// a context already on the stack means is version-dependent ([`Self::cycle`]):
+    /// JSON-LD 1.0 treats it as a recursive context inclusion error, while 1.1
+    /// skips it only while validating a scoped context (step 5.2.2).
     pub fn enter(&mut self, url: I) {
         let previous = self.head.take();
         self.head = Some(Arc::new(StackNode::new(previous, url)));

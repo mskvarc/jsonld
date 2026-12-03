@@ -44,9 +44,9 @@ mod iri;
 mod merged;
 mod sync;
 
-pub use define::*;
+pub(crate) use define::*;
 pub use iri::*;
-pub use merged::*;
+pub(crate) use merged::*;
 use sync::process_context_sync;
 pub use sync::requires_loader;
 use syntax::context::definition::KeyOrKeywordRef;

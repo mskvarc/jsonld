@@ -30,7 +30,7 @@ impl From<MalformedIri> for Warning {
 ///
 /// `Ok(None)` means the value was dropped under [`Action::Drop`], as opposed to
 /// expanding to [`Term::Null`].
-pub type ExpandIriResult<T, B, E> = Result<Option<Arc<Term<T, B>>>, Error<E>>;
+pub(crate) type ExpandIriResult<T, B, E> = Result<Option<Arc<Term<T, B>>>, Error<E>>;
 
 /// Runs the [IRI expansion algorithm][1] on `value`, defining terms of
 /// `local_context` on demand.
@@ -53,7 +53,7 @@ pub type ExpandIriResult<T, B, E> = Result<Option<Arc<Term<T, B>>>, Error<E>>;
 /// # Errors
 ///
 /// Returns an error when a term definition needed for the expansion is invalid, or when loading a remote context fails.
-pub async fn expand_iri_with<'a, N, L, W>(
+pub(crate) async fn expand_iri_with<'a, N, L, W>(
     mut env: Environment<'a, N, L, W>,
     active_context: &'a mut Context<N::Iri, N::BlankId>,
     value: Nullable<ExpandableRef<'a>>,
@@ -278,10 +278,10 @@ pub type IriExpansionResult<N> = Result<Option<Arc<Term<<N as IriVocabulary>::Ir
 /// Expands `value` into an IRI using only the term definitions `active_context`
 /// already has.
 ///
-/// The loader-free counterpart of [`expand_iri_with`]: it never creates a term
-/// definition on demand, so it can only be used once the enclosing context has
-/// been processed, or for values that cannot introduce a dependency (`@vocab`,
-/// `@index`, a relative-IRI term).
+/// Unlike the IRI expansion context processing runs, it needs no loader and
+/// never creates a term definition on demand, so it can only be used once the
+/// enclosing context has been processed, or for values that cannot introduce a
+/// dependency (`@vocab`, `@index`, a relative-IRI term).
 ///
 /// `document_relative` allows a value that is otherwise unresolvable to be
 /// resolved against the active context's base IRI. `vocab` enables expansion

@@ -36,7 +36,8 @@ mod stack;
 
 pub use cache::ProcessingCache;
 pub use processed::*;
-pub use stack::{MAX_REMOTE_CONTEXTS, ProcessingStack};
+pub use stack::MAX_REMOTE_CONTEXTS;
+pub(crate) use stack::ProcessingStack;
 
 /// Warnings that can be raised during context processing.
 ///

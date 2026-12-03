@@ -72,7 +72,7 @@ fn contains_between_boundaries(id: &str, c: char) -> bool {
 /// Defining a term can require defining others first — its prefix, or the term
 /// its `@id` names — so [`define`] recurses. A term that is reached again while
 /// its own definition is still in progress is a cycle.
-pub struct DefinedTerms(HashMap<KeyOrKeyword, DefinedTerm>);
+pub(crate) struct DefinedTerms(HashMap<KeyOrKeyword, DefinedTerm>);
 
 impl DefinedTerms {
     /// Creates an empty tracker, with no term defined or in progress.
@@ -115,7 +115,7 @@ impl DefinedTerms {
 
 /// A term's state within a [`DefinedTerms`] tracker: either fully defined, or
 /// still being defined further up the recursion.
-pub struct DefinedTerm {
+pub(crate) struct DefinedTerm {
     pending: bool,
 }
 
@@ -144,7 +144,7 @@ pub struct DefinedTerm {
 /// as raised, for the caller to locate in `term` with
 /// `Error::in_definition_of`. Locating at the call rather than in a wrapper
 /// keeps a second future layer off every call, most of which define nothing.
-pub async fn define<'a, N, L, W>(
+pub(crate) async fn define<'a, N, L, W>(
     mut env: Environment<'a, N, L, W>,
     active_context: &'a mut Context<N::Iri, N::BlankId>,
     local_context: &'a Merged<'a>,
