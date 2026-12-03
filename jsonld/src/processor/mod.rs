@@ -1914,20 +1914,20 @@ where
     T: Compact<N::Iri, N::BlankId>,
     L: Loader,
 {
-    let context_base = url.or(options.base.as_ref());
+    let context_document = context.load_context_with(vocabulary, loader).await.map_err(CompactError::ContextLoading)?;
 
-    let context = context
-        .load_context_with(vocabulary, loader)
-        .await
-        .map_err(CompactError::ContextLoading)?
-        .into_document();
+    // A context read from a URL resolves against the URL it was finally read
+    // from (JSON-LD 1.1 API section 4.1.2 step 5.2.6), one held in memory
+    // against the context base: the input's URL, else the `base` option.
+    let context_base = context_document.url().or(url).or(options.base.as_ref()).cloned();
+    let context = context_document.into_document();
 
     let mut active_context = context
         .process_full(
             vocabulary,
             &Context::new(None),
             loader,
-            context_base.cloned(),
+            context_base,
             options.context_processing_options(),
             &mut warnings,
         )

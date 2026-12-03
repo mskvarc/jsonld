@@ -62,8 +62,12 @@ impl<I> StackNode<I> {
 /// record is per run.
 pub struct ProcessingStack<I> {
     head: Option<Arc<StackNode<I>>>,
-    dereferenced: Arc<Mutex<HashMap<I, Arc<jsonld_syntax::context::Context>>>>,
+    dereferenced: Arc<Mutex<Dereferenced<I>>>,
 }
+
+/// Each context URL dereferenced in one run, with the URL its document was
+/// finally read from and the document's `@context`.
+type Dereferenced<I> = HashMap<I, (I, Arc<jsonld_syntax::context::Context>)>;
 
 impl<I> Clone for ProcessingStack<I> {
     // Written by hand because a derive would demand `I: Clone`, while copying
@@ -149,22 +153,28 @@ impl<I> ProcessingStack<I> {
         self.head = Some(Arc::new(StackNode::new(previous, url)));
     }
 
-    /// The `@context` of the document dereferenced for `url` earlier in this
-    /// run, if there was one (step 5.2.4).
-    pub fn dereferenced(&self, url: &I) -> Option<Arc<jsonld_syntax::context::Context>>
+    /// The document dereferenced for `url` earlier in this run, if there was
+    /// one (step 5.2.4): the URL it was finally read from, and its `@context`.
+    pub fn dereferenced(&self, url: &I) -> Option<(I, Arc<jsonld_syntax::context::Context>)>
     where
-        I: Eq + Hash,
+        I: Clone + Eq + Hash,
     {
-        self.dereferenced.lock().get(url).map(Arc::clone)
+        self.dereferenced
+            .lock()
+            .get(url)
+            .map(|(document_url, context)| (document_url.clone(), Arc::clone(context)))
     }
 
-    /// Records the `@context` dereferenced for `url`, so the rest of this run
+    /// Records the document dereferenced for `url`, so the rest of this run
     /// reuses it instead of dereferencing `url` again (step 5.2.4).
-    pub fn remember_dereferenced(&self, url: I, context: Arc<jsonld_syntax::context::Context>)
+    ///
+    /// `document_url` is the URL the document was finally read from, after
+    /// redirects, which step 5.2.6 processes its `@context` against.
+    pub fn remember_dereferenced(&self, url: I, document_url: I, context: Arc<jsonld_syntax::context::Context>)
     where
         I: Eq + Hash,
     {
-        self.dereferenced.lock().insert(url, context);
+        self.dereferenced.lock().insert(url, (document_url, context));
     }
 }
 

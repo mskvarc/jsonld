@@ -330,12 +330,17 @@ where
                 // If the document has no top-level map with an @context entry, an invalid remote
                 // context has been detected and processing is aborted.
                 // Set loaded context to the value of that entry.
-                let loaded_context = if let Some(previously) = remote_contexts.dereferenced(&context_iri) {
+                //
+                // The `documentUrl` of context document is the URL the loader finally read it
+                // from, after redirects; a loader that reports none read it from `context`.
+                let (document_url, loaded_context) = if let Some(previously) = remote_contexts.dereferenced(&context_iri) {
                     previously
                 } else {
-                    let loaded = Arc::new(env.loader.dereference_context(env.vocabulary, &context_iri).await?.into_document());
-                    remote_contexts.remember_dereferenced(context_iri.clone(), Arc::clone(&loaded));
-                    loaded
+                    let context_document = env.loader.dereference_context(env.vocabulary, &context_iri).await?;
+                    let document_url = context_document.url().cloned().unwrap_or_else(|| context_iri.clone());
+                    let loaded = Arc::new(context_document.into_document());
+                    remote_contexts.remember_dereferenced(context_iri.clone(), document_url.clone(), Arc::clone(&loaded));
+                    (document_url, loaded)
                 };
 
                 // 5.2.6) Set result to the result of recursively calling this algorithm, passing
@@ -358,7 +363,7 @@ where
                     &result,
                     &loaded_context,
                     remote_contexts.clone(),
-                    Some(context_iri),
+                    Some(document_url),
                     new_options,
                     validate_scoped_context,
                 ))

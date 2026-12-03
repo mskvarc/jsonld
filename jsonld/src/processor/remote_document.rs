@@ -65,16 +65,21 @@ impl<I> JsonLdProcessor<I> for RemoteDocument<I> {
         let mut active_context = Context::new(options.base.clone().or_else(|| self.url().cloned()));
 
         if let Some(expand_context) = options.expand_context.take() {
-            active_context = expand_context
+            let context_document = expand_context
                 .load_context_with(vocabulary, loader)
                 .await
-                .map_err(ExpandError::ContextLoading)?
+                .map_err(ExpandError::ContextLoading)?;
+            // A context read from a URL resolves against the URL it was finally
+            // read from (JSON-LD 1.1 API section 4.1.2 step 5.2.6), one held in
+            // memory against the original base URL.
+            let context_base = context_document.url().or(active_context.original_base_url()).cloned();
+            active_context = context_document
                 .into_document()
                 .process_full(
                     vocabulary,
                     &active_context,
                     loader,
-                    active_context.original_base_url().cloned(),
+                    context_base,
                     options.context_processing_options(),
                     &mut warnings,
                 )
@@ -84,16 +89,20 @@ impl<I> JsonLdProcessor<I> for RemoteDocument<I> {
         }
 
         if let Some(context_url) = self.context_url() {
-            active_context = RemoteDocumentReference::Iri(context_url.clone())
+            let context_document = RemoteDocumentReference::Iri(context_url.clone())
                 .load_context_with(vocabulary, loader)
                 .await
-                .map_err(ExpandError::ContextLoading)?
+                .map_err(ExpandError::ContextLoading)?;
+            // The context resolves against the URL it was finally read from
+            // (JSON-LD 1.1 API section 4.1.2 step 5.2.6).
+            let context_base = context_document.url().unwrap_or(context_url).clone();
+            active_context = context_document
                 .into_document()
                 .process_full(
                     vocabulary,
                     &active_context,
                     loader,
-                    Some(context_url.clone()),
+                    Some(context_base),
                     options.context_processing_options(),
                     &mut warnings,
                 )

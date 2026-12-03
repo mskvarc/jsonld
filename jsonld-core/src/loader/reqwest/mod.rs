@@ -108,7 +108,8 @@ pub enum Error {
 /// Only works with the [`tokio`](https://tokio.rs/) runtime.
 ///
 /// Follows HTTP redirections and JSON-LD `Link` headers, up to
-/// [`Options::max_redirections`].
+/// [`Options::max_redirections`]. A loaded document's
+/// [`url`](RemoteDocument::url) is the one it was finally read from.
 ///
 /// Loaded documents are not cached: a new network request is made each time a
 /// URL is loaded, even if it has been fetched before.
@@ -181,6 +182,17 @@ impl Loader for ReqwestLoader {
             }
 
             let mut response = request.send().await.map_err(|e| LoadError::new(url.clone(), Error::Reqwest(e)))?;
+
+            // The client follows HTTP redirections itself, so the response is
+            // that of the URL it was finally redirected to: the document's URL,
+            // which its `Link` targets resolve against. Without a redirection
+            // the URL stays as written, since the client's own reading of it
+            // percent-encodes an IRI.
+            if reqwest::Url::parse(url.as_str()).ok().as_ref() != Some(response.url())
+                && let Ok(redirected) = IriBuf::new(response.url().as_str().to_owned())
+            {
+                url = redirected;
+            }
 
             match response.status() {
                 StatusCode::OK => {
@@ -260,5 +272,102 @@ impl Loader for ReqwestLoader {
                 code => break Err(LoadError::new(url, Error::QueryFailed(code))),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::ReqwestLoader;
+    use crate::loader::Loader;
+    use iri_rs::IriBuf;
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    /// Serves every request with the response `respond` gives for its path,
+    /// one connection at a time, and returns the server's origin.
+    async fn serve(respond: fn(&str) -> String) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0; 1024];
+                while !request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    let read = stream.read(&mut buffer).await.unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                }
+                let request = String::from_utf8_lossy(&request);
+                let path = request.split(' ').nth(1).unwrap_or_default();
+                stream.write_all(respond(path).as_bytes()).await.unwrap();
+            }
+        });
+        origin
+    }
+
+    fn redirect(location: &str) -> String {
+        format!("HTTP/1.1 301 Moved Permanently\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+    }
+
+    fn ok(headers: &str, body: &str) -> String {
+        format!("HTTP/1.1 200 OK\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    }
+
+    fn not_found() -> String {
+        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
+    }
+
+    fn iri(value: &str) -> IriBuf {
+        IriBuf::new(value.to_owned()).unwrap()
+    }
+
+    #[expect(clippy::disallowed_methods, reason = "the tests exercise the loader itself")]
+    async fn load(url: &IriBuf) -> crate::RemoteDocument {
+        ReqwestLoader::new().load(url.as_ref()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_redirected_document_has_the_url_it_was_read_from() {
+        let origin = serve(|path| match path {
+            "/old.jsonld" => redirect("/dir/context.jsonld"),
+            "/dir/context.jsonld" => ok("Content-Type: application/ld+json\r\n", "{}"),
+            _ => not_found(),
+        })
+        .await;
+        let document = load(&iri(&format!("{origin}/old.jsonld"))).await;
+        assert_eq!(document.url(), Some(&iri(&format!("{origin}/dir/context.jsonld"))));
+    }
+
+    /// A `Link` target is relative to the document that carries the header,
+    /// which is the one the redirect led to.
+    #[tokio::test]
+    async fn a_link_header_resolves_against_the_redirected_url() {
+        let origin = serve(|path| match path {
+            "/old.json" => redirect("/dir/document.json"),
+            "/dir/document.json" => ok(
+                "Content-Type: application/json\r\nLink: <context.jsonld>; rel=\"http://www.w3.org/ns/json-ld#context\"\r\n",
+                "{}",
+            ),
+            _ => not_found(),
+        })
+        .await;
+        let document = load(&iri(&format!("{origin}/old.json"))).await;
+        assert_eq!(document.context_url(), Some(&iri(&format!("{origin}/dir/context.jsonld"))));
+    }
+
+    /// The client percent-encodes an IRI it requests; a document it was not
+    /// redirected from keeps the IRI as written.
+    #[tokio::test]
+    async fn a_document_read_without_a_redirect_keeps_its_iri_as_written() {
+        let origin = serve(|_| ok("Content-Type: application/ld+json\r\n", "{}")).await;
+        let url = iri(&format!("{origin}/café.jsonld"));
+        let document = load(&url).await;
+        assert_eq!(document.url(), Some(&url));
     }
 }
