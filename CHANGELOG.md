@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.29.0] - 2026-12-04
+
+### 🐛 Bug Fixes
+- `error` — report spec error codes and chain causes through source() ⚠️ **BREAKING**
+- `compaction` — keep an IRI on another authority absolute
+- `core` — build without warnings under the ahash feature
+- ignore @base in remote expandContext and Link contexts ⚠️ **BREAKING**
+- resolve remote contexts against their final URL ⚠️ **BREAKING**
+- `compaction` — keep JSON literal arrays whole
+
+### 🔧 Refactor
+- make the remote context stack crate-private ⚠️ **BREAKING**
+- report all diagnostics through tracing ⚠️ **BREAKING**
+
+### 🚀 Features
+- `error` — add the accessors and chain display consumers need ⚠️ **BREAKING**
+
+### 🧪 Tests
+- run the W3C remote document suite
+
+### 🧹 Chores
+- bump version
+- silence the workspace manifest warnings
+
 ## [v0.28.0] - 2026-11-19
 
 ### 🐛 Bug Fixes
