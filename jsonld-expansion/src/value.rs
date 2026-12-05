@@ -116,11 +116,9 @@ where
                     // well-formed according to section 2.2.9 of [BCP47],
                     // processors SHOULD issue a warning. That warning is
                     // raised further down, where the tag is turned into a
-                    // `LenientLangTagBuf`.
-
-                    if value != "@none" {
-                        language = Some(value.to_owned());
-                    }
+                    // `LenientLangTagBuf`. `@none` is such a string here: it
+                    // means no language only as a key of a language map.
+                    language = Some(value.to_owned());
                 } else {
                     return Err(InvalidValue::LanguageTaggedString);
                 }
