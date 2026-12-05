@@ -778,9 +778,12 @@ where
 
                                 // Initialize `expanded_index` to the result of IRI
                                 // expanding index. It is left `None` when index
-                                // expands to `@none` or to nothing, which is how
-                                // the "expanded index is not @none" condition of
-                                // the steps below is enforced.
+                                // expands to `@none`, which is how the "expanded
+                                // index is not @none" condition of the steps below
+                                // is enforced, and when the key expansion policy
+                                // drops index. An index in keyword form, or naming
+                                // a term defined as null, expands to null: that is
+                                // not `@none`, so the steps below apply to it.
                                 let expanded_index = match expand_iri(
                                     &mut env,
                                     active_context,
@@ -788,7 +791,7 @@ where
                                     false,
                                     Some(options.policy.vocab),
                                 )? {
-                                    Some(arc) if matches!(arc.as_ref(), Term::Null | Term::Keyword(Keyword::None)) => None,
+                                    Some(arc) if matches!(arc.as_ref(), Term::Keyword(Keyword::None)) => None,
                                     key => key.map(|arc| Arc::try_unwrap(arc).unwrap_or_else(|a| (*a).clone())),
                                 };
 
@@ -896,7 +899,10 @@ where
                                             // key-value pair (@id-expanded index) to
                                             // item, where expanded index is set to the
                                             // result of IRI expanding index using true for
-                                            // document relative and false for vocab.
+                                            // document relative and false for vocab. An
+                                            // index expanding to null leaves the node
+                                            // without an identifier, as a null `@id`
+                                            // entry does.
                                             if let Object::Node(ref mut node) = *item {
                                                 node.id = expand_iri(&mut env, active_context, Nullable::Some(index.as_str().into()), true, None)?
                                                     .and_then(node_id_of_term);
@@ -908,7 +914,14 @@ where
                                             // of expanded index followed by any existing
                                             // values of @type in item. Add the key-value
                                             // pair (@type-types) to item.
-                                            if let Some(ei) = expanded_index.as_ref() {
+                                            //
+                                            // A node object cannot hold the null type an
+                                            // index expanding to null gives, so such an
+                                            // index adds no type and the item keeps the
+                                            // types it has.
+                                            if let Some(ei) = expanded_index.as_ref()
+                                                && !matches!(ei, Term::Null)
+                                            {
                                                 if let Ok(typ) = ei.clone().try_into() {
                                                     if let Object::Node(ref mut node) = *item {
                                                         node.types_mut_or_default().insert(0, typ);
