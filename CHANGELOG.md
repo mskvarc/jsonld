@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.29.1] - 2026-12-05
+
+### 🐛 Bug Fixes
+- `expansion` — keep `@none` as a value's language
+- `expansion` — keep null-expanding index map keys
+
+### 🧹 Chores
+- bump version
+
 ## [v0.29.0] - 2026-12-04
 
 ### 🐛 Bug Fixes
