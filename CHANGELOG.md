@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.29.2] - 2026-12-15
+
+### 🐛 Bug Fixes
+- `core` — stop a changed context sharing empty caches with its clones
+
+### 🚀 Features
+- `expansion` — expand a slice under the document's own context
+
+### 🧹 Chores
+- bump version
+
 ## [v0.29.1] - 2026-12-05
 
 ### 🐛 Bug Fixes
