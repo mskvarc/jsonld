@@ -51,7 +51,7 @@ pub use error::*;
 pub use expanded::*;
 pub use literal::{LiteralExpansionError, NotALiteral};
 pub use options::*;
-pub use slice::{SliceExpansionError, expand_slice};
+pub use slice::{SliceExpansionError, expand_slice, expand_slice_in_document_context};
 pub use value::InvalidValue;
 pub use warning::*;
 
@@ -234,6 +234,7 @@ impl<Iri> Expand<Iri> for Value {
             context,
             base_url,
             options,
+            document::ContextOrigin::Initial,
         )
         .await
     }

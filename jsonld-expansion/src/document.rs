@@ -6,6 +6,20 @@ use jstrict::Value;
 use rdfx::vocabulary::VocabularyMut;
 use std::hash::Hash;
 
+/// What the active context a document is expanded from stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ContextOrigin {
+    /// An initial active context, as the `expandContext` option and a context
+    /// URL set one: a context that does not propagate is rolled back on every
+    /// node object, the top-level ones included (Expansion algorithm step 7).
+    Initial,
+    /// The active context the document's own top-level `@context` processed
+    /// into. The algorithm processes an embedded `@context` (step 9) after the
+    /// roll back of step 7, so a context that does not propagate still applies
+    /// to the top-level node objects and is rolled back below them.
+    Document,
+}
+
 /// Expands a whole JSON-LD document: expands its root element, then applies
 /// the specification's post-processing of the top-level result.
 ///
@@ -19,6 +33,7 @@ pub(crate) async fn expand<'a, N, L, W>(
     active_context: Context<N::Iri, N::BlankId>,
     base_url: Option<&'a N::Iri>,
     options: Options,
+    origin: ContextOrigin,
 ) -> Result<ExpandedDocument<N::Iri, N::BlankId>, Error<L::Error>>
 where
     N: VocabularyMut,
@@ -49,7 +64,11 @@ where
     // once per node. The cache verifies every hit against its inputs, and one
     // document is expanded against one loader, which is the scope it requires.
     let cache = ProcessingCache::new();
-    let expanded = expand_element(env, &active_context, ActiveProperty::None, document, base_url, options, false, Some(&cache)).await?;
+    // `from_map` is the flag that suspends the roll back of step 7, and an
+    // array passes it on to its items, so each top-level node object is read
+    // under a document context as it would be with the `@context` in it.
+    let from_map = origin == ContextOrigin::Document;
+    let expanded = expand_element(env, &active_context, ActiveProperty::None, document, base_url, options, from_map, Some(&cache)).await?;
     match expanded {
         Expanded::Null => Ok(ExpandedDocument::new()),
         Expanded::Object(obj) => Ok(single(obj)),
