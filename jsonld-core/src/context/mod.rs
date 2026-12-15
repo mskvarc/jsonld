@@ -226,6 +226,40 @@ fn keyword_alias_index(k: Keyword) -> Option<usize> {
 type CompactIriCache<T, B> = ShardedMemo<CompactIriKey<T, B>, Option<Arc<str>>>;
 type TermResolutionCache<T, B> = ShardedMemo<Box<str>, Arc<Term<T, B>>>;
 
+/// A lazily filled cache a context shares with its clones.
+trait SharedCache: Default {
+    /// Whether anything has been computed into the cache.
+    fn is_filled(&self) -> bool;
+}
+
+impl<V> SharedCache for OnceCell<V> {
+    fn is_filled(&self) -> bool {
+        self.get().is_some()
+    }
+}
+
+impl<V> SharedCache for [OnceCell<V>; 2] {
+    fn is_filled(&self) -> bool {
+        self.iter().any(|slot| slot.get().is_some())
+    }
+}
+
+/// Gives the context holding `cache` an empty one of its own, for a change
+/// that leaves what was computed into it behind.
+///
+/// The `Arc` is replaced rather than emptied, since a cell behind a shared
+/// `Arc` cannot be taken from: the clones still holding it keep it, and its
+/// entries stay valid for them. A cache that is still empty is replaced too
+/// when a clone holds it, since whichever of the two fills a shared cell first
+/// fills it for both. Only a cache this context holds alone and that holds
+/// nothing is kept.
+#[inline]
+fn detach<C: SharedCache>(cache: &mut Arc<C>) {
+    if Arc::strong_count(cache) > 1 || cache.is_filled() {
+        *cache = Arc::default();
+    }
+}
+
 /// A prefix-eligible term paired with the term it maps to.
 pub type PrefixTerm<T, B> = (Key, Arc<Term<T, B>>);
 
@@ -255,7 +289,9 @@ pub struct Context<T = IriBuf, B = BlankIdBuf> {
     //
     // Invalidation (via [`Self::invalidate_iri_caches`]) replaces the
     // `Arc` with a fresh one, so other holders of the original `Arc`
-    // keep their (still-valid) cached entries.
+    // keep their (still-valid) cached entries. A shared cache is replaced
+    // even while it is empty: whichever holder fills a shared cell first
+    // fills it for every holder.
     inverse: Arc<OnceCell<InverseContext<T, B>>>,
     prefix_terms: Arc<OnceCell<Vec<PrefixTerm<T, B>>>>,
     compact_iri_cache: Arc<OnceCell<CompactIriCache<T, B>>>,
@@ -358,8 +394,15 @@ impl<T, B> Context<T, B> {
     }
 
     /// Sets the processing mode of this context.
+    ///
+    /// A term resolution depends on the mode, since JSON-LD 1.0 lets any term
+    /// definition expand a compact IRI, so a change of mode leaves the term
+    /// resolutions memoised under the other mode behind.
     #[inline(always)]
     pub fn set_processing_mode(&mut self, mode: ProcessingMode) {
+        if self.processing_mode != mode {
+            detach(&mut self.term_resolution_cache);
+        }
         self.processing_mode = mode;
     }
 
@@ -536,29 +579,15 @@ impl<T, B> Context<T, B> {
         self.keyword_aliases[keyword_aliases_slot(mode)].get_or_init(init)
     }
 
-    /// Drops the inverse-context and compact-IRI caches if they are populated.
-    ///
-    /// Replaces each cache `Arc` with a fresh empty one.
-    ///
-    /// We can't `take()` from a shared `Arc<OnceCell<_>>` (it requires `&mut`
-    /// access to the `OnceCell`, which the Arc doesn't grant). Replacing the
-    /// `Arc` itself diverges this context's caches from any sharers — which
-    /// is exactly what we want: other holders had a context with the
-    /// pre-mutation state and their caches are still valid for that state.
+    /// Gives this context empty inverse-context, compact-IRI, term resolution
+    /// and keyword alias caches, leaving the ones it held to the contexts that
+    /// still hold them (see [`detach`]).
     #[inline]
     fn invalidate_iri_caches(&mut self) {
-        if self.inverse.get().is_some() {
-            self.inverse = Arc::new(OnceCell::new());
-        }
-        if self.compact_iri_cache.get().is_some() {
-            self.compact_iri_cache = Arc::new(OnceCell::new());
-        }
-        if self.term_resolution_cache.get().is_some() {
-            self.term_resolution_cache = Arc::new(OnceCell::new());
-        }
-        if self.keyword_aliases.iter().any(|slot| slot.get().is_some()) {
-            self.keyword_aliases = Arc::new([OnceCell::new(), OnceCell::new()]);
-        }
+        detach(&mut self.inverse);
+        detach(&mut self.compact_iri_cache);
+        detach(&mut self.term_resolution_cache);
+        detach(&mut self.keyword_aliases);
     }
 
     /// Sets the normal definition for the given term `key`.
@@ -568,9 +597,7 @@ impl<T, B> Context<T, B> {
         B: Clone,
     {
         self.invalidate_iri_caches();
-        if self.prefix_terms.get().is_some() {
-            self.prefix_terms = Arc::new(OnceCell::new());
-        }
+        detach(&mut self.prefix_terms);
         Arc::make_mut(&mut self.definitions).set_normal(key, definition)
     }
 
@@ -580,15 +607,9 @@ impl<T, B> Context<T, B> {
         T: Clone,
         B: Clone,
     {
-        if self.compact_iri_cache.get().is_some() {
-            self.compact_iri_cache = Arc::new(OnceCell::new());
-        }
-        if self.term_resolution_cache.get().is_some() {
-            self.term_resolution_cache = Arc::new(OnceCell::new());
-        }
-        if self.keyword_aliases.iter().any(|slot| slot.get().is_some()) {
-            self.keyword_aliases = Arc::new([OnceCell::new(), OnceCell::new()]);
-        }
+        detach(&mut self.compact_iri_cache);
+        detach(&mut self.term_resolution_cache);
+        detach(&mut self.keyword_aliases);
         Arc::make_mut(&mut self.definitions).set_type(type_)
     }
 
