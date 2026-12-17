@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.30.1] - 2026-12-17
+
+### ⚡ Performance
+- `compaction` — move the options as one machine word
+
+### 🧹 Chores
+- bump version
+
 ## [v0.30.0] - 2026-12-17
 
 ### 🚀 Features
