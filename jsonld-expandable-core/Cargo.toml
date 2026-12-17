@@ -30,12 +30,12 @@ jstrict = ["dep:jstrict"]
 chrono = ["dep:chrono"]
 
 [dependencies]
-chrono = { version = "0.4.45", optional = true, default-features = false, features = ["alloc"] }
+chrono = { version = "0.4.46", optional = true, default-features = false, features = ["alloc"] }
 jstrict = { version = "0.16.2", optional = true }
 proc-macro2 = { version = "1.0.107", optional = true }
 quote = { version = "1.0.47", optional = true }
-serde_json = { version = "1.0.154", optional = true }
-sonic-rs = { version = "0.5.10", optional = true }
+serde_json = { version = "1.0.157", optional = true }
+sonic-rs = { version = "0.5.12", optional = true }
 syn = { version = "3.0.10", features = ["full", "extra-traits"], optional = true }
 
 [dev-dependencies]
