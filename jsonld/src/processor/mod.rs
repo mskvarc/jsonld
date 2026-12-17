@@ -86,6 +86,13 @@ pub struct Options<I = IriBuf> {
 
     /// Term expansion policy, passed to the document expansion algorithm.
     pub expansion_policy: expansion::Policy,
+
+    /// Whether an `@id` value or the value of an `@id`-typed term may be
+    /// compacted to a compact IRI, as
+    /// [`compaction::Options::identifiers_as_compact_iris`] describes.
+    ///
+    /// Defaults to `true`.
+    pub identifiers_as_compact_iris: bool,
 }
 
 impl<I> Options<I> {
@@ -131,6 +138,7 @@ impl<I> Options<I> {
             compact_to_relative: self.compact_to_relative,
             compact_arrays: self.compact_arrays,
             ordered: self.ordered,
+            identifiers_as_compact_iris: self.identifiers_as_compact_iris,
         }
     }
 }
@@ -147,6 +155,7 @@ impl<I> Default for Options<I> {
             rdf_direction: None,
             produce_generalized_rdf: false,
             expansion_policy: expansion::Policy::default(),
+            identifiers_as_compact_iris: true,
         }
     }
 }

@@ -151,6 +151,21 @@ pub struct Options {
     ///
     /// Only affects the order of keys in the output, not which keys appear.
     pub ordered: bool,
+
+    /// Whether an IRI compacted where `@vocab` does not apply, an `@id` value
+    /// or the value of an `@id`-typed term, may become a compact IRI.
+    ///
+    /// The IRI compaction algorithm makes a compact IRI of any IRI a prefix
+    /// term begins, whether the IRI names a property or identifies a node.
+    /// When `false`, that step is skipped for an identifier, which is then
+    /// made relative to the base IRI where one applies and written in full
+    /// otherwise. It is still refused as an IRI confused with a prefix when
+    /// its scheme is a term. Keys, `@type` values and the values of
+    /// `@vocab`-typed terms are compacted the same either way, and the output
+    /// expands to the same document.
+    ///
+    /// Defaults to `true`, the algorithm as specified.
+    pub identifiers_as_compact_iris: bool,
 }
 
 impl From<Options> for jsonld_context_processing::Options {
@@ -179,6 +194,7 @@ impl Default for Options {
             compact_to_relative: true,
             compact_arrays: true,
             ordered: false,
+            identifiers_as_compact_iris: true,
         }
     }
 }

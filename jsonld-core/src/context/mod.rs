@@ -115,18 +115,23 @@ pub enum InvalidContextError {
 }
 
 /// Cache key for [`Context::compact_iri_cache`]:
-/// `(var, vocab, reverse, mode)`.
+/// `(var, vocab, reverse, mode, compact_iri)`.
 ///
 /// The processing mode is part of the key because compact-IRI selection is
 /// mode-dependent (JSON-LD 1.1 considers `@index`/`@language` containers
 /// that 1.0 may not): one processed context compacted under both modes must
 /// not serve either mode the other's terms.
-pub type CompactIriKey<T, B> = (Term<T, B>, bool, bool, ProcessingMode);
+///
+/// `compact_iri` says whether a compact IRI may be made of `var`. It is
+/// `false` only for an IRI compacted with `vocab` false under options that
+/// keep identifiers out of compact IRIs, so one processed context compacted
+/// both ways shares every entry the choice cannot change.
+pub type CompactIriKey<T, B> = (Term<T, B>, bool, bool, ProcessingMode, bool);
 
 /// Borrowed view over a [`CompactIriKey`] for cache lookups that don't need
 /// to allocate a fresh `Term`. Hashes byte-for-byte identically to the
 /// owned tuple, so `HashMap::get` finds the same bucket.
-pub struct CompactIriKeyRef<'a, T, B>(pub &'a Term<T, B>, pub bool, pub bool, pub ProcessingMode);
+pub struct CompactIriKeyRef<'a, T, B>(pub &'a Term<T, B>, pub bool, pub bool, pub ProcessingMode, pub bool);
 
 impl<T: std::hash::Hash, B: std::hash::Hash> std::hash::Hash for CompactIriKeyRef<'_, T, B> {
     #[inline]
@@ -135,13 +140,14 @@ impl<T: std::hash::Hash, B: std::hash::Hash> std::hash::Hash for CompactIriKeyRe
         self.1.hash(state);
         self.2.hash(state);
         self.3.hash(state);
+        self.4.hash(state);
     }
 }
 
 impl<T: PartialEq, B: PartialEq> hashbrown::Equivalent<CompactIriKey<T, B>> for CompactIriKeyRef<'_, T, B> {
     #[inline]
     fn equivalent(&self, key: &CompactIriKey<T, B>) -> bool {
-        self.0 == &key.0 && self.1 == key.1 && self.2 == key.2 && self.3 == key.3
+        self.0 == &key.0 && self.1 == key.1 && self.2 == key.2 && self.3 == key.3 && self.4 == key.4
     }
 }
 

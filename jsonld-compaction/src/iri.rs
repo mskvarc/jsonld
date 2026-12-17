@@ -126,18 +126,18 @@ impl<'a, T: PartialEq> CompactIriMemo<'a, T> {
 /// compacted. `vocab` is `true` where `@vocab` applies (keys, `@type` values,
 /// `@vocab`-typed values) and `false` for `@id` values, which may then become
 /// IRI references relative to the active context's base IRI. `reverse`
-/// restricts selection to terms declared with `@reverse`. Only
-/// `options.processing_mode` is read.
+/// restricts selection to terms declared with `@reverse`. Of `options`, only
+/// `processing_mode` and `identifiers_as_compact_iris` are read.
 ///
 /// `active_context` is a processed context, typically the one
 /// [`Process`][jsonld_context_processing::Process] produced for the
 /// document's `@context`. Returns `None` when `var` is [`Term::Null`].
 ///
 /// Memoized per active context: a repeated `(var, vocab, reverse, processing
-/// mode)` lookup returns the cached result instead of rerunning the algorithm.
-/// The processing mode belongs in the key because term selection depends on
-/// it — an `@index` container term, for instance, is only eligible for an
-/// index-less value under JSON-LD 1.1.
+/// mode, compact IRI allowed)` lookup returns the cached result instead of
+/// rerunning the algorithm. The processing mode belongs in the key because
+/// term selection depends on it — an `@index` container term, for instance,
+/// is only eligible for an index-less value under JSON-LD 1.1.
 ///
 /// [1]: https://www.w3.org/TR/json-ld-api/#iri-compaction
 ///
@@ -159,13 +159,14 @@ where
     N::BlankId: Clone + Hash + Eq,
 {
     let cache = active_context.compact_iri_cache();
-    if let Some(hit) = cache.get(&CompactIriKeyRef(var, vocab, reverse, options.processing_mode)) {
+    let compact_iri_allowed = vocab || options.identifiers_as_compact_iris;
+    if let Some(hit) = cache.get(&CompactIriKeyRef(var, vocab, reverse, options.processing_mode, compact_iri_allowed)) {
         return Ok(hit);
     }
 
     let result = compact_iri_full::<N, ValueHint<N::Iri, N::BlankId>>(vocabulary, active_context, var, None, vocab, reverse, options, None)?;
 
-    cache.insert((var.clone(), vocab, reverse, options.processing_mode), result.clone());
+    cache.insert((var.clone(), vocab, reverse, options.processing_mode, compact_iri_allowed), result.clone());
     Ok(result)
 }
 
@@ -336,6 +337,7 @@ where
     }
 
     let has_value = value.is_some();
+    let compact_iri_allowed = vocab || options.identifiers_as_compact_iris;
 
     if vocab && let Some(entry) = active_context.inverse().get(var) {
         let value = value.map(|value| value.into_value_features(active_context));
@@ -536,7 +538,7 @@ where
             Some(term) => Some(Arc::from(term.as_str())),
             // No term was selected. What follows does not read `value`
             // beyond whether it is present, which the memo holds fixed.
-            None => compact_iri_fallback(vocabulary, active_context, var, !has_value, vocab)?,
+            None => compact_iri_fallback(vocabulary, active_context, var, !has_value, vocab, compact_iri_allowed)?,
         };
 
         if let Some(memo) = memo {
@@ -546,7 +548,7 @@ where
         return Ok(result);
     }
 
-    compact_iri_fallback(vocabulary, active_context, var, !has_value, vocab)
+    compact_iri_fallback(vocabulary, active_context, var, !has_value, vocab, compact_iri_allowed)
 }
 
 /// Tail of [`compact_iri_full`], reached when no term could be selected from the
@@ -561,12 +563,17 @@ where
 /// a compact IRI may collide with an existing term definition. Reading the value
 /// through this one flag is what lets [`compact_iri_full`] memoize across this
 /// function.
+///
+/// `compact_iri_allowed` is `false` for an identifier compacted under
+/// [`Options::identifiers_as_compact_iris`] set to `false`, which skips the
+/// compact IRI step.
 fn compact_iri_fallback<N>(
     vocabulary: &N,
     active_context: &Context<N::Iri, N::BlankId>,
     var: &Term<N::Iri, N::BlankId>,
     no_value: bool,
     vocab: bool,
+    compact_iri_allowed: bool,
 ) -> Result<Option<Arc<str>>, IriConfusedWithPrefix>
 where
     N: Vocabulary,
@@ -590,63 +597,9 @@ where
     }
 
     // The var could not be compacted using the active context's vocabulary mapping.
-    // Try to create a compact IRI, starting by initializing compact IRI to null.
-    // This variable will be used to store the created compact IRI, if any.
-    let mut compact_iri: Option<String> = None;
-    let var_str = var.with(vocabulary).as_str();
-
-    // Stack-inline scratch buffer reused across loop iterations. Allocates
-    // only when the candidate exceeds the inline capacity. The accepted
-    // winner is the only allocation paid per accept.
-    let mut buf: SmallVec<[u8; 64]> = SmallVec::new();
-
-    // Iterate only term definitions whose `prefix` flag is true, with their IRI
-    // mappings (cached on the active context).
-    for (key, iri_mapping) in active_context.prefix_terms() {
-        let Some(suffix) = var_str.strip_prefix((**iri_mapping).with(vocabulary).as_str()) else {
-            continue;
-        };
-        if suffix.is_empty() {
-            continue;
-        }
-
-        let key_str = key.as_str();
-        let candidate_len = key_str.len() + 1 + suffix.len();
-
-        // Cheap precondition: candidate must beat current best by (length, lex)
-        // before we pay for materialization or the term-definition lookup.
-        if let Some(current) = compact_iri.as_deref()
-            && !candidate_beats(key_str, suffix, candidate_len, current)
-        {
-            continue;
-        }
-
-        // Build the candidate into the scratch buffer (no heap alloc when
-        // the total fits in the inline capacity).
-        buf.clear();
-        buf.reserve(candidate_len);
-        buf.extend_from_slice(key_str.as_bytes());
-        buf.push(b':');
-        buf.extend_from_slice(suffix.as_bytes());
-        // SAFETY: `key_str` and `suffix` are `&str`, and ':' is ASCII, so
-        // the concatenated bytes are valid UTF-8.
-        let candidate_str: &str = unsafe { std::str::from_utf8_unchecked(&buf) };
-
-        // If candidate has a term definition in active context, accept it
-        // only when that definition's IRI mapping equals `var` and the
-        // caller did not pass a `value`.
-        let candidate_def = active_context.get(candidate_str);
-        let definition_ok = match candidate_def {
-            None => true,
-            Some(def) => def.value() == Some(var) && no_value,
-        };
-        if definition_ok {
-            compact_iri = Some(candidate_str.to_owned());
-        }
-    }
-
-    // If compact IRI is not null, return compact IRI.
-    if let Some(compact_iri) = compact_iri {
+    // Try to create a compact IRI, unless the caller keeps identifiers out of
+    // compact IRIs.
+    if compact_iri_allowed && let Some(compact_iri) = shortest_compact_iri(vocabulary, active_context, var, no_value) {
         return Ok(Some(Arc::from(compact_iri)));
     }
 
@@ -706,6 +659,76 @@ where
     Ok(Some(Arc::from(var.with(vocabulary).to_string())))
 }
 
+/// The compact IRI step of IRI compaction: the shortest, then
+/// lexicographically least, `prefix:suffix` a prefix term of `active_context`
+/// makes of `var`, or `None` when no prefix term begins it.
+///
+/// A candidate that is itself a term is accepted only when that term's IRI
+/// mapping is `var` and the caller passed no value (`no_value`).
+fn shortest_compact_iri<N>(vocabulary: &N, active_context: &Context<N::Iri, N::BlankId>, var: &Term<N::Iri, N::BlankId>, no_value: bool) -> Option<String>
+where
+    N: Vocabulary,
+    N::Iri: Clone + Hash + Eq,
+    N::BlankId: Clone + Hash + Eq,
+{
+    // Initialize compact IRI to null. This variable will be used to store the
+    // created compact IRI, if any.
+    let mut compact_iri: Option<String> = None;
+    let var_str = var.with(vocabulary).as_str();
+
+    // Stack-inline scratch buffer reused across loop iterations. Allocates
+    // only when the candidate exceeds the inline capacity. The accepted
+    // winner is the only allocation paid per accept.
+    let mut buf: SmallVec<[u8; 64]> = SmallVec::new();
+
+    // Iterate only term definitions whose `prefix` flag is true, with their IRI
+    // mappings (cached on the active context).
+    for (key, iri_mapping) in active_context.prefix_terms() {
+        let Some(suffix) = var_str.strip_prefix((**iri_mapping).with(vocabulary).as_str()) else {
+            continue;
+        };
+        if suffix.is_empty() {
+            continue;
+        }
+
+        let key_str = key.as_str();
+        let candidate_len = key_str.len() + 1 + suffix.len();
+
+        // Cheap precondition: candidate must beat current best by (length, lex)
+        // before we pay for materialization or the term-definition lookup.
+        if let Some(current) = compact_iri.as_deref()
+            && !candidate_beats(key_str, suffix, candidate_len, current)
+        {
+            continue;
+        }
+
+        // Build the candidate into the scratch buffer (no heap alloc when
+        // the total fits in the inline capacity).
+        buf.clear();
+        buf.reserve(candidate_len);
+        buf.extend_from_slice(key_str.as_bytes());
+        buf.push(b':');
+        buf.extend_from_slice(suffix.as_bytes());
+        // SAFETY: `key_str` and `suffix` are `&str`, and ':' is ASCII, so
+        // the concatenated bytes are valid UTF-8.
+        let candidate_str: &str = unsafe { std::str::from_utf8_unchecked(&buf) };
+
+        // If candidate has a term definition in active context, accept it
+        // only when that definition's IRI mapping equals `var` and the
+        // caller did not pass a `value`.
+        let candidate_def = active_context.get(candidate_str);
+        let definition_ok = match candidate_def {
+            None => true,
+            Some(def) => def.value() == Some(var) && no_value,
+        };
+        if definition_ok {
+            compact_iri = Some(candidate_str.to_owned());
+        }
+    }
+
+    compact_iri
+}
+
 /// Prefixes `./` to a relative IRI reference that would otherwise be read back
 /// as a keyword.
 ///
@@ -721,12 +744,128 @@ fn disambiguate_keyword(s: String) -> String {
 mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+    use crate::{
+        CompactFragment,
+        test_fixtures::{VALUE_CONTEXT, expanded_object, iri, iri_term, json, processed_context},
+    };
     use jsonld_core::{
         Id,
+        NoLoader,
         ValidId,
         context::{MAX_ENTRIES, NormalTermDefinition},
     };
-    use rdfx::{BlankIdBuf, IriBuf, vocabulary::no_vocabulary};
+    use jstrict::UnorderedPartialEq;
+    use rdfx::{
+        BlankIdBuf,
+        IriBuf,
+        vocabulary::{no_vocabulary, no_vocabulary_mut},
+    };
+
+    /// The default options with identifiers kept out of compact IRIs.
+    fn identifiers_whole() -> Options {
+        Options {
+            identifiers_as_compact_iris: false,
+            ..Options::default()
+        }
+    }
+
+    /// An identifier a prefix term begins becomes a compact IRI under the
+    /// default options and stays whole under [`identifiers_whole`], whichever
+    /// of the two runs fills the context's compact-IRI cache first.
+    #[tokio::test]
+    async fn an_identifier_a_prefix_begins_stays_whole_only_when_identifiers_are_kept_out_of_compact_iris() {
+        let id = iri_term("https://example.com/v1");
+        let specified = (Options::default(), "ex:v1");
+        let whole = (identifiers_whole(), "https://example.com/v1");
+
+        for runs in [[specified, whole], [whole, specified]] {
+            let context = processed_context(VALUE_CONTEXT).await;
+            for (options, expected) in runs {
+                let compacted = compact_iri(no_vocabulary(), &context, &id, false, false, options).unwrap();
+                assert_eq!(compacted.as_deref(), Some(expected), "{options:?}");
+            }
+        }
+    }
+
+    /// A name is compacted with `vocab` true, which the option leaves alone.
+    #[tokio::test]
+    async fn a_name_a_prefix_begins_becomes_a_compact_iri_when_identifiers_are_kept_out_of_compact_iris() {
+        let context = processed_context(VALUE_CONTEXT).await;
+        let name = iri_term("https://example.com/speed");
+
+        let compacted = compact_iri(no_vocabulary(), &context, &name, true, false, identifiers_whole()).unwrap();
+
+        assert_eq!(compacted.as_deref(), Some("ex:speed"));
+    }
+
+    /// `x` is a prefix for `urn:x:`, and `urn`, the identifier's scheme, is a
+    /// term: written whole, `urn:x:1` would be read back through `urn`.
+    #[tokio::test]
+    async fn an_identifier_whose_scheme_is_a_term_is_refused_when_kept_out_of_compact_iris() {
+        let context = processed_context(r#"{ "urn": "https://example.com/urn", "x": "urn:x:" }"#).await;
+        let id = iri_term("urn:x:1");
+
+        let specified = compact_iri(no_vocabulary(), &context, &id, false, false, Options::default()).unwrap();
+        let whole = compact_iri(no_vocabulary(), &context, &id, false, false, identifiers_whole());
+
+        assert_eq!(specified.as_deref(), Some("x:1"));
+        assert!(whole.is_err(), "{whole:?}");
+    }
+
+    /// The compact IRI step comes before the base IRI step, so only an
+    /// identifier kept out of compact IRIs reaches the base.
+    #[tokio::test]
+    async fn an_identifier_kept_out_of_compact_iris_is_still_made_relative_to_the_base() {
+        let mut context = processed_context(VALUE_CONTEXT).await;
+        context.set_base_iri(Some(iri("https://example.com/base/")));
+        let id = iri_term("https://example.com/base/node");
+
+        let specified = compact_iri(no_vocabulary(), &context, &id, false, false, Options::default()).unwrap();
+        let whole = compact_iri(no_vocabulary(), &context, &id, false, false, identifiers_whole()).unwrap();
+
+        assert_eq!(specified.as_deref(), Some("ex:base/node"));
+        assert_eq!(whole.as_deref(), Some("node"));
+    }
+
+    /// Through the whole algorithm, a node `@id`, the value of the
+    /// `@id`-typed term `object` and a node reference are identifiers, while
+    /// the key `ex:owner`, the `@type` value and the value of the
+    /// `@vocab`-typed term `objectVocab` are names.
+    #[tokio::test]
+    async fn a_document_compacted_with_identifiers_kept_out_of_compact_iris_writes_only_names_as_compact_iris() {
+        let context = processed_context(VALUE_CONTEXT).await;
+        let document = expanded_object(
+            r#"{
+                "@id": "https://example.com/b1",
+                "@type": ["https://example.com/Car"],
+                "https://example.com/object": [{ "@id": "https://example.com/p1" }],
+                "https://example.com/objectVocab": [{ "@id": "https://example.com/Red" }],
+                "https://example.com/owner": [{ "@id": "https://example.com/p2" }]
+            }"#,
+        );
+        let specified = r#"{
+            "id": "ex:b1",
+            "type": "ex:Car",
+            "object": "ex:p1",
+            "objectVocab": "ex:Red",
+            "ex:owner": { "id": "ex:p2" }
+        }"#;
+        let whole = r#"{
+            "id": "https://example.com/b1",
+            "type": "ex:Car",
+            "object": "https://example.com/p1",
+            "objectVocab": "ex:Red",
+            "ex:owner": { "id": "https://example.com/p2" }
+        }"#;
+
+        for (options, expected) in [(Options::default(), specified), (identifiers_whole(), whole)] {
+            let compacted = document
+                .compact_fragment_full(no_vocabulary_mut(), &context, &context, None, &NoLoader, options, &mut ())
+                .await
+                .unwrap();
+            assert!(compacted.unordered_eq(&json(expected)), "{options:?}: {compacted:?}");
+        }
+    }
 
     /// One processed context compacted under 1.1 and then 1.0: the
     /// per-context compact-IRI cache must not serve the 1.1 result to the
