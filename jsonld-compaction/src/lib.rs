@@ -124,7 +124,11 @@ impl<E> From<IriConfusedWithPrefix> for Error<E> {
 pub type CompactFragmentResult<E> = Result<jstrict::Value, Error<E>>;
 
 /// Compaction options.
+// Every compaction call takes the options by value and every async frame of
+// the algorithm holds a copy. Aligned to 8 bytes, the five bytes of fields
+// move as one machine word instead of two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(align(8))]
 pub struct Options {
     /// JSON-LD processing mode.
     pub processing_mode: ProcessingMode,
@@ -754,5 +758,17 @@ impl<T: CompactFragment<I, B>, I, B> CompactFragment<I, B> for [T] {
             warnings,
         )
         .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Options;
+
+    /// The options fit the one machine word their alignment gives them.
+    #[test]
+    fn the_options_are_one_machine_word() {
+        assert_eq!(std::mem::size_of::<Options>(), 8);
+        assert_eq!(std::mem::align_of::<Options>(), 8);
     }
 }
