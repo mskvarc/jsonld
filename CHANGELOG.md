@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.30.0] - 2026-12-17
+
+### 🚀 Features
+- `compaction` — keep identifiers out of compact IRIs on request ⚠️ **BREAKING**
+
+### 🧹 Chores
+- bump version
+- `deps` — update dependencies
+
 ## [v0.29.2] - 2026-12-15
 
 ### 🐛 Bug Fixes
