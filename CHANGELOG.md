@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.31.0] - 2026-12-18
+
+### 🧹 Chores
+- bump version
+- switch to endonym
+
 ## [v0.30.1] - 2026-12-17
 
 ### ⚡ Performance
