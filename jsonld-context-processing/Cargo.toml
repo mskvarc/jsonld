@@ -23,7 +23,7 @@ iri-rs = "4.1.1"
 jsonld-core.workspace = true
 jsonld-syntax.workspace = true
 parking_lot = "0.13.0"
-rdfx = "0.25.0"
+rdfx = "0.26.0"
 
 [lints]
 workspace = true

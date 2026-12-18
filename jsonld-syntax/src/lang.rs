@@ -1,4 +1,5 @@
-pub use langtag::{InvalidLangTag, LangTag, LangTagBuf};
+pub use endonym::tag::LanguageTag;
+use endonym::tag::{ParseError, Rejected};
 use std::{borrow::Borrow, fmt, hash::Hash, ops::Deref};
 
 use crate::utils::{case_insensitive_cmp, case_insensitive_eq, case_insensitive_hash};
@@ -20,8 +21,8 @@ impl LenientLangTag {
     /// Borrows the given string as a language tag, along with the error
     /// produced by validating it, if it is not well-formed.
     #[must_use]
-    pub fn new(s: &str) -> (&Self, Option<InvalidLangTag<&str>>) {
-        let err = LangTag::new(s).err();
+    pub fn new(s: &str) -> (&Self, Option<ParseError>) {
+        let err = LanguageTag::try_from(s).err();
         // SAFETY: `Self` is `repr(transparent)` over `str`, and this type
         // accepts any string, well-formed or not.
         (unsafe { &*(std::ptr::from_ref::<str>(s) as *const Self) }, err)
@@ -42,14 +43,14 @@ impl LenientLangTag {
     /// Checks whether this tag is a well-formed language tag.
     #[must_use]
     pub fn is_well_formed(&self) -> bool {
-        LangTag::new(self.as_str()).is_ok()
+        LanguageTag::try_from(self.as_str()).is_ok()
     }
 
-    /// Borrows this tag as a well-formed [`LangTag`], or returns `None` if it
-    /// is not well-formed.
+    /// Borrows this tag as a well-formed [`LanguageTag`], or returns `None` if
+    /// it is not well-formed.
     #[must_use]
-    pub fn as_well_formed(&self) -> Option<&LangTag> {
-        LangTag::new(self.as_str()).ok()
+    pub fn as_well_formed(&self) -> Option<LanguageTag<&str>> {
+        LanguageTag::try_from(self.as_str()).ok()
     }
 }
 
@@ -110,8 +111,8 @@ impl LenientLangTagBuf {
     /// Takes ownership of the given string as a language tag, along with the
     /// error produced by validating it, if it is not well-formed.
     #[must_use]
-    pub fn new(s: String) -> (Self, Option<InvalidLangTag<String>>) {
-        let err = LangTag::new(s.as_str()).err().map(|InvalidLangTag(s)| InvalidLangTag(s.to_owned()));
+    pub fn new(s: String) -> (Self, Option<ParseError>) {
+        let err = LanguageTag::try_from(s.as_str()).err();
         (Self(s), err)
     }
 
@@ -128,14 +129,15 @@ impl LenientLangTagBuf {
         self.0
     }
 
-    /// Converts this tag into a well-formed [`LangTagBuf`], failing if it is
+    /// Converts this tag into a well-formed [`LanguageTag`], failing if it is
     /// not well-formed.
     ///
     /// # Errors
     ///
-    /// Returns the string unchanged when it is not a well-formed language tag.
-    pub fn into_well_formed(self) -> Result<LangTagBuf, InvalidLangTag<String>> {
-        LangTagBuf::new(self.0)
+    /// Returns the string unchanged, with the reason it is not a well-formed
+    /// language tag, when it is not one.
+    pub fn into_well_formed(self) -> Result<LanguageTag, Rejected<String>> {
+        LanguageTag::try_from(self.0)
     }
 }
 
@@ -185,9 +187,9 @@ impl AsRef<LenientLangTag> for LenientLangTagBuf {
     }
 }
 
-impl From<LangTagBuf> for LenientLangTagBuf {
-    fn from(tag: LangTagBuf) -> Self {
-        Self(tag.into_string())
+impl<S: Into<String>> From<LanguageTag<S>> for LenientLangTagBuf {
+    fn from(tag: LanguageTag<S>) -> Self {
+        Self(tag.into())
     }
 }
 

@@ -44,7 +44,7 @@ where
                     Some(language) => language.as_well_formed().map(|tag| {
                         CowRdfTerm::Owned(OwnedRdfTerm::Literal(RdfLiteral::Any(
                             value.to_owned(),
-                            rdfx::LiteralType::LangString(tag.to_owned()),
+                            rdfx::LiteralType::LangString(tag.to_owned_tag()),
                         )))
                     }),
                     None => Some(CowRdfTerm::from_str(value, XSD_STRING)),

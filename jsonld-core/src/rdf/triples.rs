@@ -1,8 +1,8 @@
 use super::{RDF_DIRECTION, RDF_FIRST, RDF_JSON, RDF_NIL, RDF_REST, RDF_VALUE, RdfDirection, XSD_BOOLEAN, XSD_DOUBLE, XSD_INTEGER, XSD_STRING};
 use crate::{Direction, Id, Indexed, IndexedObject, Node, Object, ValidId, object::value};
 use iri_rs::IriBuf;
+use jsonld_syntax::LanguageTag;
 use jstrict::Print;
-use langtag::LangTagBuf;
 use rdfx::{
     Literal,
     LocalGenerator,
@@ -100,7 +100,7 @@ impl<T: Clone> crate::object::Value<T> {
                 let language = match language {
                     // A malformed language tag has no RDF representation, so
                     // the whole literal is dropped rather than emitted untagged.
-                    Some(language) => Some(language.as_well_formed()?.to_owned()),
+                    Some(language) => Some(language.as_well_formed()?.to_owned_tag()),
                     None => None,
                 };
 
@@ -498,13 +498,13 @@ where
     }
 }
 
-fn i18n(language: Option<&LangTagBuf>, direction: Direction) -> IriBuf {
+fn i18n(language: Option<&LanguageTag>, direction: Direction) -> IriBuf {
     let iri = match language {
         Some(language) => format!("https://www.w3.org/ns/i18n#{language}_{direction}"),
         None => format!("https://www.w3.org/ns/i18n#{direction}"),
     };
 
-    // Built from constants and a parsed `LangTag` / `Direction`, so the
+    // Built from constants and a parsed `LanguageTag` / `Direction`, so the
     // bare-namespace fallback is unreachable.
     IriBuf::new(iri).unwrap_or_else(|_| IriBuf::from(iri_rs::iri!("https://www.w3.org/ns/i18n#")))
 }

@@ -663,8 +663,8 @@ where
                             Value::Literal(Literal::String(l.as_ref().into()), Some(ty_handle))
                         }
                     }
-                    LiteralTypeRef::LangString(tag) => Value::LangString(LangString::with_language(l.value.into(), tag.to_owned().into())),
-                    LiteralTypeRef::DirLangString { tag, .. } => Value::LangString(LangString::with_language(l.value.into(), tag.to_owned().into())),
+                    LiteralTypeRef::LangString(tag) => Value::LangString(LangString::with_language(l.value.into(), tag.into())),
+                    LiteralTypeRef::DirLangString { tag, .. } => Value::LangString(LangString::with_language(l.value.into(), tag.into())),
                 };
 
                 Ok(Some(SerTerm::Literal(value)))

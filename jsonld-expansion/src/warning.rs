@@ -1,6 +1,6 @@
 use contextual::DisplayWithContext;
+use endonym::tag::ParseError;
 use jsonld_context_processing::algorithm::MalformedIri;
-use langtag::InvalidLangTag;
 use rdfx::vocabulary::BlankIdVocabulary;
 use std::fmt;
 
@@ -19,7 +19,7 @@ pub enum Warning<B> {
     /// A language tag is not well-formed per BCP 47. It is kept in the expanded
     /// document as it is; the warning carries the tag and the reason it was
     /// rejected.
-    MalformedLanguageTag(String, InvalidLangTag<String>),
+    MalformedLanguageTag(String, ParseError),
     /// A warning raised while processing a scoped or local `@context`.
     ContextProcessing(jsonld_context_processing::Warning),
 }

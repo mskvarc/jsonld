@@ -22,12 +22,12 @@ ignored = ["iri-rs", "jsonld", "tokio"]
 
 [dependencies]
 contextual = "0.1.6"
+endonym = "0.1.0"
 jsonld-context-processing.workspace = true
 jsonld-core.workspace = true
 jsonld-syntax.workspace = true
 jstrict = "0.16.2"
-langtag = "1.1.0"
-rdfx = "0.25.0"
+rdfx = "0.26.0"
 smallvec = "1.16.6"
 thiserror = "2.0.21"
 
