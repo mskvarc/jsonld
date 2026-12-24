@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.32.0] - 2026-12-24
+
+### 🚀 Features
+- move to rdfx 0.27, ld-core 0.10 and endonym 0.2 ⚠️ **BREAKING**
+- move to ld-core 0.9 and xsd-rs 0.12 ⚠️ **BREAKING**
+
+### 🧹 Chores
+- bump version
+- `deps` — update dependencies
+
 ## [v0.31.0] - 2026-12-18
 
 ### 🧹 Chores
