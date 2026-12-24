@@ -25,11 +25,11 @@ jsonld-expansion.workspace = true
 jsonld-syntax.workspace = true
 jstrict = "0.16.2"
 rdfx = "0.27.0"
-smallvec = "1.16.6"
-thiserror = "2.0.21"
+smallvec = "1.16.7"
+thiserror = "2.0.24"
 
 [dev-dependencies]
-tokio = { version = "1.54.2", features = ["macros", "rt"] }
+tokio = { version = "1.55.0", features = ["macros", "rt"] }
 
 [lints]
 workspace = true

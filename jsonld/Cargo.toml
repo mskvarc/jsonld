@@ -65,7 +65,7 @@ jsonld-syntax.workspace = true
 jsonld-vocab = { workspace = true, optional = true }
 jstrict = "0.16.2"
 rdfx = "0.27.0"
-thiserror = "2.0.21"
+thiserror = "2.0.24"
 
 [dev-dependencies]
 criterion = "0.8.2"
@@ -77,11 +77,11 @@ jsonld-testing = { path = "../jsonld-testing" }
 # The remote document suite reads its documents over HTTP, so every test build
 # has the HTTP loader, and `cargo test` runs the suite without a feature flag.
 jsonld-core = { workspace = true, features = ["reqwest"] }
-mimalloc = { version = "0.1.52", default-features = false }
+mimalloc = { version = "3.7.3", default-features = false }
 n-quads = "0.24.0"
 serde_json = "1.0.157"
 stacker = "0.1.25"
-tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread"] }
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 tracing-subscriber = "0.3.24"
 

@@ -38,16 +38,16 @@ gxhash = ["dep:gxhash"]
 ahash = { version = "0.8.17", optional = true }
 contextual = "0.1.6"
 endonym = "0.2.0"
-gxhash = { version = "3.5.0", optional = true }
+gxhash = { version = "5.0.0", optional = true }
 hashbrown = "0.17.2"
 indexmap = "2.15.0"
 iri-rs = "4.1.1"
 jstrict = "0.16.2"
 rdfx = "0.27.0"
 serde = { version = "1.0.230", features = ["derive"], optional = true }
-smallvec = "1.16.6"
+smallvec = "1.16.7"
 smol_str = { version = "0.3.7", default-features = false }
-thiserror = "2.0.21"
+thiserror = "2.0.24"
 
 [lints]
 workspace = true
