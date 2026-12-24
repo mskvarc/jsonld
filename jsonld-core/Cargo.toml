@@ -47,12 +47,12 @@ indexmap = "2.15.0"
 iri-rs = { version = "4.1.1", features = ["static"] }
 jsonld-syntax.workspace = true
 jstrict = { version = "0.16.2", features = ["contextual", "canonicalize"] }
-ld-core = "0.9.0"
+ld-core = "0.10.0"
 mediatype = "0.23.0"
 once_cell = "1.21.4"
 parking_lot = "0.13.0"
 pretty_dtoa = "0.3.0"
-rdfx = "0.26.0"
+rdfx = "0.27.0"
 reqwest = { version = "0.13.5", optional = true }
 reqwest-middleware = { version = "0.5.2", optional = true }
 ryu-js = "1.0.4"

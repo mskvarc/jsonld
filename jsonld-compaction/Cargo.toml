@@ -24,7 +24,7 @@ jsonld-core.workspace = true
 jsonld-expansion.workspace = true
 jsonld-syntax.workspace = true
 jstrict = "0.16.2"
-rdfx = "0.26.0"
+rdfx = "0.27.0"
 smallvec = "1.16.6"
 thiserror = "2.0.21"
 
