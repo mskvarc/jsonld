@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [v0.32.1] - 2026-12-27
+
+### 🐛 Bug Fixes
+- keep only short names in the caches
+
+### 🧹 Chores
+- bump version
+
 ## [v0.32.0] - 2026-12-24
 
 ### 🚀 Features
