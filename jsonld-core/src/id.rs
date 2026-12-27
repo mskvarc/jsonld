@@ -2,6 +2,7 @@ use crate::{
     HashMap,
     HashSet,
     Term,
+    context::MAX_REMEMBERED_BYTES,
     object::{InvalidExpandedJson, TryFromJson},
 };
 use contextual::{AsRefWithContext, DisplayWithContext, WithContext};
@@ -253,7 +254,8 @@ impl<I, B> Id<I, B> {
                 std::cell::RefCell::new(HashSet::default());
         }
 
-        let cached = VALIDATED_IRIS.with(|c| c.borrow().contains(&s));
+        let remembered = s.len() <= MAX_REMEMBERED_BYTES;
+        let cached = remembered && VALIDATED_IRIS.with(|c| c.borrow().contains(&s));
         if cached {
             // SAFETY: `s` was validated as an IRI in a prior call; IRI grammar
             // validity is a pure function of the byte sequence.
@@ -263,13 +265,15 @@ impl<I, B> Id<I, B> {
 
         match Iri::parse(s.as_str()) {
             Ok(iri) => {
-                VALIDATED_IRIS.with(|c| {
-                    let mut c = c.borrow_mut();
-                    if c.len() >= MAX_VALIDATED_IRIS {
-                        c.clear();
-                    }
-                    c.insert(s.clone())
-                });
+                if remembered {
+                    VALIDATED_IRIS.with(|c| {
+                        let mut c = c.borrow_mut();
+                        if c.len() >= MAX_VALIDATED_IRIS {
+                            c.clear();
+                        }
+                        c.insert(s.clone())
+                    });
+                }
                 Self::Valid(ValidId::Iri(vocabulary.insert(iri)))
             }
             Err(_) => match BlankId::new(s.as_str()) {

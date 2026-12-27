@@ -16,6 +16,15 @@ const ENTRIES_PER_SHARD: usize = 256;
 /// Upper bound on the number of entries a [`ShardedMemo`] holds.
 pub const MAX_ENTRIES: usize = ENTRIES_PER_SHARD * SHARDS;
 
+/// The longest name or IRI, in bytes, that is remembered once it is expanded,
+/// compacted or validated.
+///
+/// The memos and the validation cache are bounded by how many entries they hold,
+/// so without a bound on each entry a document of long member names would leave
+/// gigabytes behind. The names that repeat from one document to the next are far
+/// shorter. A longer one is computed again each time.
+pub const MAX_REMEMBERED_BYTES: usize = 256;
+
 /// One shard of a [`ShardedMemo`], aligned so that neighbouring shards' locks
 /// never share a cache line. 128 bytes is the line size on Apple silicon and
 /// the span of the adjacent-line prefetcher on x86.

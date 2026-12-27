@@ -16,6 +16,7 @@ use jsonld_core::{
         CACHED_KEYWORDS,
         CompactIriKeyRef,
         KeywordAliases,
+        MAX_REMEMBERED_BYTES,
         inverse::{LangSelection, Selection, TypeSelection},
     },
     object,
@@ -166,7 +167,9 @@ where
 
     let result = compact_iri_full::<N, ValueHint<N::Iri, N::BlankId>>(vocabulary, active_context, var, None, vocab, reverse, options, None)?;
 
-    cache.insert((var.clone(), vocab, reverse, options.processing_mode, compact_iri_allowed), result.clone());
+    if var.with(vocabulary).as_str().len() <= MAX_REMEMBERED_BYTES {
+        cache.insert((var.clone(), vocab, reverse, options.processing_mode, compact_iri_allowed), result.clone());
+    }
     Ok(result)
 }
 
@@ -752,7 +755,7 @@ mod tests {
         Id,
         NoLoader,
         ValidId,
-        context::{MAX_ENTRIES, NormalTermDefinition},
+        context::{MAX_ENTRIES, MAX_REMEMBERED_BYTES, NormalTermDefinition},
     };
     use jstrict::UnorderedPartialEq;
     use rdfx::{
@@ -918,6 +921,19 @@ mod tests {
         assert!(cached > 0 && cached <= MAX_ENTRIES, "memo holds {cached} entries");
         let recompacted = compact_iri(no_vocabulary(), &context, &term_for(0), true, false, Options::default()).unwrap();
         assert_eq!(recompacted.as_deref(), Some("http://example.com/t/0"));
+    }
+
+    #[test]
+    fn a_long_iri_is_compacted_without_being_remembered() {
+        let context: Context<IriBuf, BlankIdBuf> = Context::new(None);
+        let scheme = "http://example.com/";
+        for (length, remembered) in [(MAX_REMEMBERED_BYTES, 1), (MAX_REMEMBERED_BYTES + 1, 1), (1 << 20, 1)] {
+            let iri = format!("{scheme}{}", "a".repeat(length - scheme.len()));
+            let term = Term::<IriBuf, BlankIdBuf>::Id(Id::Valid(ValidId::Iri(IriBuf::new(iri.clone()).unwrap())));
+            let compacted = compact_iri(no_vocabulary(), &context, &term, true, false, Options::default()).unwrap();
+            assert_eq!(compacted.as_deref(), Some(iri.as_str()));
+            assert_eq!(context.compact_iri_cache().len(), remembered, "{length} bytes");
+        }
     }
 
     /// Relativizing an IRI equal to a base ending in `/` must not produce

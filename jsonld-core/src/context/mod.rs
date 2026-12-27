@@ -19,7 +19,7 @@ pub use jsonld_syntax::context::{
 
 pub use definition::*;
 pub use inverse::InverseContext;
-pub use memo::{MAX_ENTRIES, ShardedMemo};
+pub use memo::{MAX_ENTRIES, MAX_REMEMBERED_BYTES, ShardedMemo};
 
 /// Either a borrowed context or an owned one held behind a box.
 ///

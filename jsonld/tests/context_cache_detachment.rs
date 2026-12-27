@@ -12,7 +12,7 @@ use jsonld::{
     ProcessingMode,
     Term,
     ValidId,
-    context::{CACHED_KEYWORDS, KeywordAliases},
+    context::{CACHED_KEYWORDS, KeywordAliases, MAX_REMEMBERED_BYTES},
     context_processing::{
         Process,
         algorithm::{Action, expand_property_key},
@@ -113,4 +113,19 @@ fn an_unchanged_clone_shares_the_term_resolutions_of_its_original() {
     key_iri(&original, "speed");
 
     assert_eq!(clone.term_resolution_cache().len(), 1);
+}
+
+/// The cache is bounded by its entries, so each of them is bounded too: a document
+/// of long keys would otherwise stay in memory as long as its context does.
+#[test]
+fn a_long_key_is_expanded_without_being_remembered() {
+    let context = processed_over(r#"{"@vocab": "http://example.org/"}"#, &Context::new(None));
+
+    for length in [MAX_REMEMBERED_BYTES + 1, 1 << 20] {
+        let key = "a".repeat(length);
+        assert_eq!(key_iri(&context, &key), Some(format!("http://example.org/{key}")));
+        assert!(context.term_resolution_cache().is_empty(), "{length} bytes");
+    }
+    key_iri(&context, &"a".repeat(MAX_REMEMBERED_BYTES));
+    assert_eq!(context.term_resolution_cache().len(), 1);
 }

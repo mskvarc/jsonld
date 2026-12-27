@@ -4,7 +4,7 @@ use super::{DefinedTerms, Environment, Merged};
 use crate::{Error, Options, ProcessingStack, Warning, WarningHandler};
 use contextual::WithContext;
 use iri_rs::{Iri, IriRef};
-use jsonld_core::{Context, Id, Loader, NoLoader, ProcessingMode, Term, warning};
+use jsonld_core::{Context, Id, Loader, NoLoader, ProcessingMode, Term, context::MAX_REMEMBERED_BYTES, warning};
 use jsonld_syntax::{self as syntax, ExpandableRef, Nullable, native_stack::Recursion};
 use rdfx::{
     BlankId,
@@ -316,7 +316,9 @@ where
     // the vocab-fallback string concat + IRI re-parse + Arc::new for repeated
     // keys (the common NGSI-LD / schema.org pattern).
     let cache_value: Option<&str> = if !document_relative && matches!(vocab, Some(Action::Keep)) {
-        if let Nullable::Some(ExpandableRef::String(s)) = &value {
+        if let Nullable::Some(ExpandableRef::String(s)) = &value
+            && s.len() <= MAX_REMEMBERED_BYTES
+        {
             Some(*s)
         } else {
             None
